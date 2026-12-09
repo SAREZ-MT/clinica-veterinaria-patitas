@@ -393,6 +393,8 @@ Borrador de la matriz de exposición. Se cierra en la fase 7 con la prueba de in
 | Documento del dueño | No | No | Solo como criterio de búsqueda | Evita exponerlo en las respuestas |
 | Claves y cadena de conexión | No | No | No | Viven en variables de entorno y en credenciales de n8n |
 
+Un punto de exposición no es un dato sino un servicio: mientras el túnel está abierto, el editor de n8n queda visible desde internet, protegido solo por su inicio de sesión. Por eso el túnel se abre únicamente cuando se necesita Telegram, y en la fase 4 se evalúa publicar solo las rutas de webhook.
+
 Reglas de seguridad del caso:
 
 - El agente no diagnostica ni recomienda medicamentos o dosis.

@@ -42,7 +42,7 @@ Hecho cuando:
 
 - [x] n8n responde en <http://localhost:5678>.
 - [x] El archivo `.env` está ignorado por Git.
-- [ ] La guía de configuración manual está completa.
+- [ ] El autor completó los pasos de la guía de configuración manual.
 
 ### Fase 1 · Diseño (Avance 1)
 
@@ -103,8 +103,19 @@ Entregable: `automatizacion/flujos/solicitudes.json`.
 
 Necesita del autor: el bot de Telegram y su token guardado en n8n.
 
+Antes de abrir el túnel por primera vez se corrigen los puntos que dejó la revisión de `scripts/tunel.sh` y `docker-compose.yml`:
+
+| Punto | Corrección |
+|---|---|
+| El script puede tomar por dirección del túnel la del servicio de Cloudflare que aparece en un mensaje de error | Aceptar solo la dirección asignada y descartar la del servicio |
+| `estado` dice «activo» aunque el contenedor del túnel esté detenido | Comprobar que el contenedor esté corriendo |
+| Si `apagar` falla a la mitad, `.env` queda con la dirección pública | Restaurar primero la dirección local |
+| La imagen del túnel usa la etiqueta `latest` | Fijar una versión exacta |
+| El túnel publica todo n8n, no solo los webhooks | Dejarlo documentado en la matriz de exposición y evaluar publicar solo las rutas de webhook |
+
 Hecho cuando:
 
+- [ ] Los cinco puntos de la tabla anterior están corregidos y probados con el túnel abierto.
 - [ ] Un mensaje al bot crea una solicitud con radicado y el dueño recibe la confirmación.
 - [ ] Un dato inválido recibe un mensaje claro y el flujo no falla.
 - [ ] Una cita pedida por Telegram queda registrada.
