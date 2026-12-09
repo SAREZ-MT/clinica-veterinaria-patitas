@@ -1,0 +1,40 @@
+# Entorno local de n8n para el proyecto "Clínica Veterinaria Patitas".
+#
+# Continúa el proyecto de Compose "n8n-seminario" usado en el curso: misma
+# versión de imagen y mismo volumen de datos, para conservar la cuenta, las
+# credenciales y los flujos que ya existen en n8n.
+name: n8n-seminario
+
+services:
+  n8n:
+    image: n8nio/n8n:2.4.6
+    restart: unless-stopped
+    ports:
+      # Solo accesible desde este equipo. El acceso público pasa por el túnel.
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: America/Bogota
+      TZ: America/Bogota
+      # Dirección que n8n registra en Telegram. La escribe scripts/tunel.sh.
+      WEBHOOK_URL: ${WEBHOOK_URL:-http://localhost:5678/}
+      # n8n queda detrás de un proxy (el túnel): confía en un solo salto.
+      N8N_PROXY_HOPS: "1"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      # Carpeta compartida para exportar los flujos hacia el repositorio.
+      - ./automatizacion/flujos:/flujos
+
+  # Túnel HTTPS público hacia n8n. Solo se levanta con scripts/tunel.sh.
+  tunel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunel"]
+    # Sin reinicio automático: cada arranque recibe una dirección nueva y
+    # n8n debe reiniciarse con ella. De eso se encarga el script.
+    restart: "no"
+    command: tunnel --no-autoupdate --url http://n8n:5678
+
+volumes:
+  n8n_data:

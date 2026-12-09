@@ -1,0 +1,28 @@
+# Claves y secretos: nunca se suben al repositorio
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+dist/
+npm-debug.log*
+
+# Bases de datos locales
+*.sqlite
+*.db
+
+# Sistema operativo y editores
+.DS_Store
+.vscode/
+.idea/
+
+# Herramientas locales de trabajo (no hacen parte de la entrega)
+odd/
+.atl/
+.codegraph/
+.engram/
+.claude/
+
+# Enunciado del curso: documento del docente, no se redistribuye
+Proyecto-final-2.pdf
