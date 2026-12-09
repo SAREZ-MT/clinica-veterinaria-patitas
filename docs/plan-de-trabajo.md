@@ -1,0 +1,206 @@
+# Plan de trabajo
+
+El proyecto se construye en diez fases cortas. Cada una termina con algo que se puede comprobar, y ninguna empieza sin cerrar la anterior. El video y la sustentación quedan para el final, cuando el sistema completo ya esté validado.
+
+## Vista rápida
+
+| Fase | Objetivo | Entrega del curso | Componente de la rúbrica |
+|---|---|---|---|
+| 0 | Repositorio y entorno listos | — | — |
+| 1 | Diseño del sistema | Avance 1 | Avance 1 (10 % de la nota) |
+| 2 | Base de datos y datos de prueba | Avance 2 | Datos e indicadores (10) |
+| 3 | Servidor MCP | Avance 2 | Servidor MCP (20) |
+| 4 | Canal de Telegram en n8n | Avance 2 | Automatización (15) |
+| 5 | Agente de IA | Avance 2 | Agente de IA (15) |
+| 6 | Recordatorios e indicadores | Entrega final | Automatización (15) y Datos e indicadores (10) |
+| 7 | Seguridad | Entrega final | Seguridad (10) |
+| 8 | Integración de punta a punta | Entrega final | Integración de punta a punta (10) |
+| 9 | Documentación, video y sustentación | Entrega final | Documentación y video (5) y Sustentación individual (15) |
+
+## Entregas del curso
+
+| Entrega | Peso | Lo que pide el enunciado | Fases que la cubren |
+|---|---|---|---|
+| Avance 1 · Diseño | 10 % | Caso, equipo y roles; diagrama de arquitectura; modelo de datos; herramientas MCP descritas | 1 |
+| Avance 2 · Prototipo | 15 % | Canal real en n8n; servidor MCP probado en el Inspector; agente clasificando datos de prueba; demostración de 7 minutos | 2 a 5 |
+| Entrega final | 75 % | Sistema integrado y probado; indicadores y seguridad; README y video de 3 minutos; sustentación de 15 minutos | 6 a 9 |
+
+## Fases en detalle
+
+### Fase 0 · Configuración
+
+**Objetivo:** dejar el repositorio y las herramientas listas para desarrollar.
+
+| Entregable | Estado |
+|---|---|
+| Repositorio con la estructura del enunciado | Hecho |
+| `docker-compose.yml` con n8n y el túnel | Hecho |
+| `scripts/tunel.sh` | Hecho; se prueba en la fase 4 |
+| Cuentas y claves externas | Pendiente del autor: [guía de configuración](configuracion-manual.md) |
+
+Hecho cuando:
+
+- [x] n8n responde en <http://localhost:5678>.
+- [x] El archivo `.env` está ignorado por Git.
+- [ ] La guía de configuración manual está completa.
+
+### Fase 1 · Diseño (Avance 1)
+
+**Objetivo:** definir qué se construye antes de escribir código.
+
+Entregable: [avance-1-diseno.md](avance-1-diseno.md).
+
+Hecho cuando:
+
+- [x] Están el caso, el equipo y los roles.
+- [x] Está el diagrama de arquitectura.
+- [x] Está el modelo de datos.
+- [x] Están descritas las herramientas MCP.
+- [ ] El autor leyó el documento y puede explicar cada decisión.
+
+### Fase 2 · Base de datos y datos de prueba
+
+**Objetivo:** tener en Supabase el esquema, las reglas y los datos ficticios.
+
+| Entregable | Archivo |
+|---|---|
+| Esquema con tablas, restricciones y vistas | `datos/esquema.sql` |
+| Datos de prueba, 30 mascotas o más | `datos/datos-de-prueba.sql` |
+| Documentación del esquema | `datos/README.md` |
+
+Necesita del autor: proyecto de Supabase y `DATABASE_URL` en `.env`.
+
+Hecho cuando:
+
+- [ ] El esquema se aplica sin errores sobre una base vacía.
+- [ ] Reservar dos veces el mismo horario con el mismo veterinario es rechazado por la base.
+- [ ] La próxima dosis calculada coincide con el cálculo a mano de las 5 mascotas de la muestra.
+- [ ] Hay 30 mascotas o más, con vacunas al día y vencidas, y una con refuerzo en 7 días.
+
+### Fase 3 · Servidor MCP
+
+**Objetivo:** que el personal consulte y gestione los datos desde Claude Desktop.
+
+| Entregable | Archivo |
+|---|---|
+| Servidor con las siete herramientas | `mcp/` |
+| Bloque de configuración de Claude Desktop | `mcp/README.md` |
+| Evidencia de pruebas en el MCP Inspector | `mcp/` |
+
+Hecho cuando:
+
+- [ ] Las siete herramientas responden bien en el MCP Inspector.
+- [ ] Cada herramienta devuelve un mensaje claro ante una entrada inválida.
+- [ ] Claude Desktop responde «¿qué mascotas tienen vacunas vencidas este mes?».
+- [ ] Agendar y cancelar una cita desde Claude Desktop cambia los datos en Supabase.
+- [ ] Ninguna respuesta muestra la dirección ni el teléfono completo de un dueño.
+
+### Fase 4 · Canal de Telegram en n8n
+
+**Objetivo:** que una solicitud real entre por Telegram y quede registrada.
+
+Entregable: `automatizacion/flujos/solicitudes.json`.
+
+Necesita del autor: el bot de Telegram y su token guardado en n8n.
+
+Hecho cuando:
+
+- [ ] Un mensaje al bot crea una solicitud con radicado y el dueño recibe la confirmación.
+- [ ] Un dato inválido recibe un mensaje claro y el flujo no falla.
+- [ ] Una cita pedida por Telegram queda registrada.
+- [ ] Pedir el mismo horario cuando ya no hay veterinario libre es rechazado con un mensaje claro.
+
+### Fase 5 · Agente de IA
+
+**Objetivo:** clasificar, priorizar y escalar cada solicitud.
+
+| Entregable | Archivo |
+|---|---|
+| Prompt del sistema | `agente/prompt-del-sistema.md` |
+| Herramientas del agente | `agente/herramientas.md` |
+| Esquema de la salida | `agente/esquema-salida.json` |
+| Bitácora de decisiones y resultados sobre los datos de prueba | `agente/` |
+
+Necesita del autor: la clave del modelo de lenguaje guardada en n8n.
+
+Hecho cuando:
+
+- [ ] Tres solicitudes distintas quedan bien clasificadas y una de ellas escala a una persona.
+- [ ] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita.
+- [ ] El agente se niega a diagnosticar y a recomendar medicamentos o dosis.
+- [ ] Cada decisión queda en la bitácora.
+
+**Al cerrar la fase 5 se presenta el Avance 2** con una demostración de 7 minutos.
+
+### Fase 6 · Recordatorios e indicadores
+
+**Objetivo:** avisar a tiempo y medir el servicio.
+
+| Entregable | Archivo |
+|---|---|
+| Flujo de recordatorio de cita 24 horas antes | `automatizacion/flujos/` |
+| Flujo de aviso de vacuna 7 días antes | `automatizacion/flujos/` |
+| Consultas de los cuatro indicadores | `datos/indicadores.sql` |
+| Reporte de indicadores | `datos/` |
+
+Hecho cuando:
+
+- [ ] Una mascota con refuerzo en 7 días recibe su recordatorio.
+- [ ] Una cita programada para dentro de 24 horas recibe su recordatorio.
+- [ ] Ejecutar el flujo dos veces no repite mensajes.
+- [ ] Los cuatro indicadores coinciden con un conteo hecho a mano.
+
+### Fase 7 · Seguridad
+
+**Objetivo:** demostrar qué se expone, qué no y que el sistema resiste una inyección.
+
+| Entregable | Archivo |
+|---|---|
+| Matriz de exposición final | `seguridad/matriz-de-exposicion.md` |
+| Prueba de inyección con capturas y resultado | `seguridad/prueba-de-inyeccion.md` |
+
+Hecho cuando:
+
+- [ ] La matriz coincide con lo que realmente devuelven el agente y el servidor MCP.
+- [ ] Las dos pruebas de inyección están documentadas con su resultado.
+- [ ] Una búsqueda en todo el historial de Git no encuentra claves.
+
+### Fase 8 · Integración de punta a punta
+
+**Objetivo:** recorrer el sistema completo sin pasos manuales escondidos.
+
+Hecho cuando:
+
+- [ ] Se cumplen en vivo los cuatro criterios de aceptación de la lista de abajo.
+- [ ] Están probados los casos normales y los de error de cada pieza.
+- [ ] Hay un guion de demostración de 10 minutos ensayado.
+
+### Fase 9 · Documentación, video y sustentación
+
+**Objetivo:** cerrar la entrega. Se hace al final, con todo funcionando.
+
+Hecho cuando:
+
+- [ ] El README tiene caso, integrantes y roles, arquitectura, instalación y bitácora de uso de IA.
+- [ ] El video de 3 minutos muestra el sistema de punta a punta y está enlazado en el README.
+- [ ] La sustentación de 15 minutos está ensayada: 10 de demostración y 5 de preguntas.
+- [ ] El autor puede explicar cualquier línea de las cuatro piezas.
+
+## Lista de chequeo de la demostración
+
+Son los criterios de aceptación del caso. Cada uno que falle en vivo descuenta puntos.
+
+- [ ] Una cita pedida por Telegram queda registrada y no se puede reservar dos veces el mismo horario.
+- [ ] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita normal.
+- [ ] Una mascota con refuerzo en 7 días recibe su recordatorio.
+- [ ] Desde Claude Desktop se responde «¿qué mascotas tienen vacunas vencidas este mes?».
+
+## Riesgos
+
+| Riesgo | Cómo se atiende |
+|---|---|
+| La dirección del túnel cambia en cada arranque | `scripts/tunel.sh` la actualiza y reinicia n8n; se abre el túnel antes de la demostración y no se cierra |
+| El nivel gratuito del modelo de lenguaje alcanza su límite | Tener configurado un segundo proveedor gratuito en n8n |
+| La demostración depende de internet | Grabar el video antes de la sustentación, como respaldo |
+| El enunciado pide equipos de 4 y este proyecto es individual | Confirmarlo con el docente antes del Avance 1 |
+| Una clave termina en el repositorio | `.env` ignorado desde el primer commit y revisión del historial en la fase 7 |
