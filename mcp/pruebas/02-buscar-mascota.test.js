@@ -79,3 +79,38 @@ test("rechaza un término de un solo carácter", async () => {
   assert.equal(respuesta.esError, true);
   assert.match(respuesta.texto, /al menos 2 caracteres/);
 });
+
+test("rechaza un término de más de 60 caracteres", async () => {
+  const respuesta = await servidor.llamar("buscar_mascota", { termino: "a".repeat(61) });
+
+  assert.equal(respuesta.esError, true);
+});
+
+test("una comilla en el término se busca como texto", async () => {
+  const respuesta = await servidor.llamar("buscar_mascota", { termino: "Lu'na" });
+
+  assert.equal(respuesta.esError, false, respuesta.texto);
+  assert.match(respuesta.texto, /No se encontró ninguna mascota/);
+});
+
+test("no busca por el teléfono ni por la dirección del dueño", async () => {
+  const [dueno] = await base.filas(
+    "select telefono, direccion from duenos where telefono is not null and direccion is not null limit 1",
+  );
+
+  for (const termino of [dueno.telefono, dueno.direccion.slice(0, 12)]) {
+    const respuesta = await servidor.llamar("buscar_mascota", { termino });
+
+    assert.equal(respuesta.esError, false, respuesta.texto);
+    assert.match(respuesta.texto, /No se encontró ninguna mascota/, termino);
+  }
+});
+
+test("un fallo inesperado de la base se responde con un mensaje genérico", async () => {
+  // PostgreSQL no admite el carácter nulo en un texto y rechaza la consulta.
+  const respuesta = await servidor.llamar("buscar_mascota", { termino: "ab\u0000" });
+
+  assert.equal(respuesta.esError, true);
+  assert.match(respuesta.texto, /^Ocurrió un error inesperado al atender la solicitud\./);
+  assert.doesNotMatch(respuesta.texto, /UTF8|byte|select|ilike/i);
+});

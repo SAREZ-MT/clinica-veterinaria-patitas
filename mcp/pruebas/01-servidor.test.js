@@ -1,7 +1,7 @@
 // El servidor en conjunto: qué publica, cómo arranca y cómo responde cuando la base falla.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { abrirServidor, RUTA_SERVIDOR } from "./apoyo.js";
 
@@ -99,5 +99,72 @@ test("lo que la cadena diga sobre el cifrado no cambia esa regla", async () => {
 
   assert.ok(remota.ssl, "una base remota va cifrada aunque la cadena pida lo contrario");
   assert.ok(!remota.connectionString.includes("sslmode"));
-  assert.ok(remota.connectionString.includes("application_name=clinica"));
+});
+
+test("los parámetros de la cadena se descartan y no cambian el servidor de destino", async () => {
+  const { opcionesDeConexion } = await import("../src/base-de-datos.js");
+
+  // En «pg», un «host» escrito como parámetro reemplaza al servidor de la dirección.
+  const opciones = opcionesDeConexion(
+    "postgresql://u:c@127.0.0.1:5432/clinica?host=db.ejemplo.com&port=6543&user=otro",
+  );
+
+  assert.equal(new URL(opciones.connectionString).search, "");
+  assert.equal(new URL(opciones.connectionString).hostname, "127.0.0.1");
+});
+
+test("un servidor que solo se parece a uno local se trata como remoto", async () => {
+  const { opcionesDeConexion } = await import("../src/base-de-datos.js");
+
+  assert.ok(opcionesDeConexion("postgresql://u:c@localhost.ejemplo.com:5432/clinica").ssl);
+  assert.ok(opcionesDeConexion("postgresql://u:c@127.0.0.1.ejemplo.com:5432/clinica").ssl);
+});
+
+test("rechaza una cadena de otro protocolo o sin servidor", async () => {
+  const { ErrorDeConfiguracion, opcionesDeConexion } = await import("../src/base-de-datos.js");
+
+  for (const cadena of ["mysql://u:c@127.0.0.1:3306/clinica", "postgresql:u:c@servidor/clinica"]) {
+    assert.throws(() => opcionesDeConexion(cadena), ErrorDeConfiguracion, cadena);
+  }
+});
+
+test("la salida estándar solo lleva mensajes del protocolo", async () => {
+  const proceso = spawn(process.execPath, [RUTA_SERVIDOR], {
+    env: process.env,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  let salida = "";
+  proceso.stdout.setEncoding("utf8");
+  const respondio = new Promise((resolver) => {
+    proceso.stdout.on("data", (trozo) => {
+      salida += trozo;
+      if (salida.includes('"id":1')) resolver();
+    });
+  });
+  const limite = new Promise((_, rechazar) => {
+    setTimeout(() => rechazar(new Error("el servidor no respondió en 10 segundos")), 10_000).unref();
+  });
+
+  const saludo = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "prueba", version: "1.0.0" },
+    },
+  };
+  proceso.stdin.write(`${JSON.stringify(saludo)}\n`);
+  try {
+    await Promise.race([respondio, limite]);
+  } finally {
+    proceso.kill();
+  }
+
+  const lineas = salida.split("\n").filter(Boolean);
+  assert.ok(lineas.length >= 1, "el servidor debe responder al saludo");
+  for (const linea of lineas) {
+    assert.equal(JSON.parse(linea).jsonrpc, "2.0", linea);
+  }
 });

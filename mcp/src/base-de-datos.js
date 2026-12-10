@@ -5,19 +5,6 @@ import pg from "pg";
 
 const EQUIPOS_LOCALES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-// Parámetros de la cadena que deciden el cifrado. Se quitan porque, en «pg», lo
-// que viene en la cadena pisa las opciones del código: sin esto, un «sslmode»
-// escrito en DATABASE_URL cambiaría la regla de cifrado de este archivo.
-const PARAMETROS_DE_CIFRADO = [
-  "ssl",
-  "sslmode",
-  "sslcert",
-  "sslkey",
-  "sslrootcert",
-  "sslnegotiation",
-  "uselibpqcompat",
-];
-
 // Código con el que PostgreSQL marca un «raise exception». Así rechazan una
 // operación las funciones de la clínica, con un mensaje pensado para mostrarse.
 const REGLA_RECHAZADA = "P0001";
@@ -45,16 +32,19 @@ export function opcionesDeConexion(cadena) {
   } catch {
     direccion = null;
   }
-  if (!direccion || !["postgresql:", "postgres:"].includes(direccion.protocol)) {
+  const valida =
+    direccion && ["postgresql:", "postgres:"].includes(direccion.protocol) && direccion.hostname !== "";
+  if (!valida) {
     throw new ErrorDeConfiguracion(
       "DATABASE_URL no es una dirección válida. Debe tener la forma " +
         "postgresql://usuario:clave@servidor:puerto/base.",
     );
   }
 
-  for (const parametro of PARAMETROS_DE_CIFRADO) {
-    direccion.searchParams.delete(parametro);
-  }
+  // Los parámetros que siguen al «?» se descartan. En «pg» pisan lo que dice el resto
+  // de la cadena y las opciones del código: un «sslmode» cambiaría la regla de cifrado
+  // y un «host» enviaría la conexión a otro servidor.
+  direccion.search = "";
 
   return {
     connectionString: direccion.toString(),

@@ -102,6 +102,13 @@ test("un nombre que comparten varias mascotas es un error que lista las candidat
   assert.ok(respuesta.texto.includes(otraLuna.id_mascota), respuesta.texto);
 });
 
+test("una comilla en el nombre de la mascota se busca como texto", async () => {
+  const respuesta = await servidor.llamar("historial_vacunas", { mascota: "Lu'na" });
+
+  assert.equal(respuesta.esError, true);
+  assert.match(respuesta.texto, /No hay ninguna mascota con el nombre «Lu'na»/);
+});
+
 test("una mascota que no existe es un error que sugiere buscarla", async () => {
   const respuesta = await servidor.llamar("historial_vacunas", { mascota: "M-999" });
 

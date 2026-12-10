@@ -5,7 +5,7 @@ Servidor MCP propio de la Clínica Veterinaria Patitas. Con él, el personal con
 | Contenido | Estado |
 |---|---|
 | Código del servidor y `package.json` | Hecho: siete herramientas |
-| Pruebas automáticas | Hecho: 52 pruebas |
+| Pruebas automáticas | Hecho: 62 pruebas |
 | Pruebas con el MCP Inspector | Hecho en línea de comandos: [evidencias/inspector-cli.md](evidencias/inspector-cli.md). Faltan las capturas de la interfaz web |
 | Bloque de configuración para Claude Desktop | Hecho: [Registrar en Claude Desktop](#registrar-en-claude-desktop) |
 | Uso desde Claude Desktop contra Supabase | Pendiente: lo ejecuta el autor |
@@ -99,13 +99,15 @@ Regla del caso: el teléfono y la dirección de un dueño nunca se muestran a ot
 | Dirección | Ninguna consulta la lee |
 | Documento | Sirve para buscar, pero no aparece en ninguna respuesta |
 
-Una prueba recorre todas las consultas y falla si alguna respuesta trae uno de esos datos.
+Dos pruebas recorren las consultas y la lista de mascotas con el mismo nombre, y fallan si alguna respuesta trae uno de esos datos.
 
 ## Conexión a la base
 
 - La cadena de conexión se lee solo de la variable de entorno `DATABASE_URL`. No se escribe en el código, en las respuestas ni en el registro.
 - Sin esa variable, o con una mal escrita, el servidor se detiene al iniciar con un mensaje que lo explica.
 - Una base remota, como Supabase, se usa siempre cifrada. Una base en el mismo equipo, como la de las pruebas, se usa sin cifrado.
+- Los parámetros que la cadena traiga después de `?` se descartan: no pueden cambiar el servidor de destino ni el cifrado.
+- Si la clave tiene caracteres especiales, se escribe codificada en la cadena. Por ejemplo, `@` se escribe `%40`.
 - El servidor abre dos conexiones como máximo. Espera hasta 10 segundos para conectar y hasta 15 por consulta; después responde con un error.
 - Agendar y cancelar pasan por las funciones `agendar_cita` y `cancelar_cita` de la base, que aplican las reglas. El servidor no repite ninguna. Están descritas en [datos/README.md](../datos/README.md#funciones).
 
@@ -191,11 +193,11 @@ Cada prueba abre el servidor como lo hace Claude Desktop, en un proceso aparte, 
 
 | Archivo | Qué comprueba | Pruebas |
 |---|---|---|
-| `01-servidor.test.js` | Herramientas publicadas, arranque sin `DATABASE_URL`, base que no responde y regla de cifrado | 6 |
-| `02-buscar-mascota.test.js` | Búsqueda por nombre y por documento, teléfono enmascarado y comodines | 7 |
+| `01-servidor.test.js` | Herramientas publicadas, arranque sin `DATABASE_URL`, base que no responde, regla de cifrado, parámetros de la cadena y salida estándar limpia | 10 |
+| `02-buscar-mascota.test.js` | Búsqueda por nombre y por documento, teléfono enmascarado, comodines, comillas y fallo inesperado | 11 |
 | `03-disponibilidad.test.js` | Horarios libres, día lleno, domingo, fecha pasada y fechas inválidas | 7 |
-| `04-vacunas.test.js` | Historial, dosis próximas y dosis vencidas | 12 |
-| `05-datos-personales.test.js` | Ninguna consulta muestra dirección, documento ni teléfono completo | 1 |
+| `04-vacunas.test.js` | Historial, dosis próximas y dosis vencidas | 13 |
+| `05-datos-personales.test.js` | Ni las consultas ni la lista de mascotas con el mismo nombre muestran dirección, documento o teléfono completo | 2 |
 | `06-agendar-cita.test.js` | Cita guardada, nombre repetido, horario lleno y reglas de la base | 10 |
 | `07-cancelar-cita.test.js` | Cita cancelada, horario liberado y cancelaciones rechazadas | 8 |
 | `08-configuracion.test.js` | Bloque de Claude Desktop con rutas absolutas y sin claves | 1 |
@@ -234,6 +236,8 @@ npm test -- --test-name-pattern="domingo"
 
 - **Certificado de la base.** La conexión remota va cifrada, pero no se verifica la cadena de certificados, porque Supabase firma con su propia autoridad. Queda para la fase de seguridad.
 - **Variables de más.** `--env-file` carga en el proceso todas las variables del `.env`, también el token de Telegram, aunque el servidor solo lee `DATABASE_URL`.
+- **Espera agotada al agendar.** El límite de 15 segundos corre en el servidor MCP, no en la base. Si la base tarda más, la respuesta es un error aunque la cita pueda quedar guardada después. Antes de repetir, consulte la ficha con `buscar_mascota`.
+- **Parámetros desconocidos.** El SDK descarta sin avisar los parámetros que una herramienta no declara: `vacunas_vencidas` con `month` en vez de `mes` devuelve todas las dosis vencidas.
 - **Tildes en la búsqueda.** `buscar_mascota` no distingue mayúsculas, pero sí tildes: «Simon» no encuentra a «Simón».
 - **Tope de la búsqueda.** Muestra hasta 20 mascotas y avisa cuando hay más.
 - **Sin registro de datos nuevos.** No hay herramientas para crear mascotas, dueños ni dosis aplicadas: el diseño no las incluye.

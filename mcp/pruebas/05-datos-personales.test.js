@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { abrirBase, abrirServidor, prepararYLimpiar } from "./apoyo.js";
+import { abrirBase, abrirServidor, fechaDesdeHoy, prepararYLimpiar } from "./apoyo.js";
 
 let base;
 let servidor;
@@ -43,5 +43,35 @@ test("ninguna consulta muestra la dirección, el documento ni el teléfono compl
         assert.ok(!todo.includes(valor), `alguna respuesta muestra el campo «${campo}» de un dueño`);
       }
     }
+  }
+});
+
+test("la lista de mascotas con el mismo nombre tampoco muestra esos datos", async () => {
+  const duenos = await base.filas("select documento, telefono, direccion from duenos");
+  const repetidas = await base.filas(
+    `insert into mascotas (dueno_id, nombre, especie, raza, fecha_nacimiento)
+     select dueno_id, 'Trueno', 'perro', 'Criollo', date '2024-01-01'
+       from mascotas where id_mascota in ('M-002', 'M-003')
+     returning id_mascota`,
+  );
+
+  try {
+    const fecha = await fechaDesdeHoy(base, 30);
+    const respuestas = [
+      await servidor.llamar("historial_vacunas", { mascota: "Trueno" }),
+      await servidor.llamar("agendar_cita", { mascota: "Trueno", fecha, hora: "09:00", motivo: "Control general" }),
+    ];
+
+    for (const respuesta of respuestas) {
+      assert.equal(respuesta.esError, true);
+      assert.match(respuesta.texto, /Hay varias mascotas con el nombre «Trueno»/);
+      for (const dueno of duenos) {
+        for (const [campo, valor] of Object.entries(dueno)) {
+          assert.ok(!valor || !respuesta.texto.includes(valor), `la lista muestra el campo «${campo}» de un dueño`);
+        }
+      }
+    }
+  } finally {
+    await base.filas("delete from mascotas where id_mascota = any($1)", [repetidas.map((fila) => fila.id_mascota)]);
   }
 });

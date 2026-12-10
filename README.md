@@ -91,7 +91,7 @@ El diseño completo, con el modelo de datos y las herramientas MCP, está en [do
 
 Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la base de datos y el servidor MCP.
 
-**Requisitos:** Docker Desktop, Git y Node.js 20 o superior. Las cuentas externas (Telegram, Supabase y el modelo de lenguaje) se crean siguiendo [docs/configuracion-manual.md](docs/configuracion-manual.md).
+**Requisitos:** Docker Desktop, Git y Node.js 20.6 o superior. Las cuentas externas (Telegram, Supabase y el modelo de lenguaje) se crean siguiendo [docs/configuracion-manual.md](docs/configuracion-manual.md).
 
 1. Clonar el repositorio y entrar a la carpeta.
 2. Crear el archivo `.env` con las variables que indica la [guía de configuración](docs/configuracion-manual.md#variables-de-entorno).
