@@ -275,14 +275,9 @@ describe("redactar la respuesta", () => {
     assert.equal(redactar("/cita M-040 2027-01-18 10:00 Control general", dueno).cita.id_mascota, "M-040");
   });
 
-  test("cualquier otro texto de un chat vinculado se responde con su radicado y el aviso de que responde el personal", () => {
-    assert.deepEqual(redactar("¿A qué hora abren los sábados?", PAULA), {
-      chat_id: CHAT,
-      respuesta: "Recibimos su mensaje. El personal de la clínica le responderá por este medio." + PIE,
-      agendar: false,
-      radicado: RADICADO,
-      cita: null,
-    });
+  test("cualquier otro texto de un chat vinculado ya no tiene una respuesta fija: lo atiende el agente", () => {
+    // Desde la fase 5 el flujo envía ese mensaje al agente y no a este nodo.
+    assert.throws(() => redactar("¿A qué hora abren los sábados?", PAULA), /lo atiende el agente/);
   });
 
   test("lo que escribió el dueño se devuelve como texto: no puede dar formato ni romper el mensaje", () => {
@@ -296,7 +291,8 @@ describe("redactar la respuesta", () => {
 
   test("ninguna respuesta muestra el documento, el teléfono ni la dirección, aunque llegaran con el dueño", () => {
     const dueno = { ...FELIPE, documento: "90000011", telefono: "3005550111", direccion: "Calle 5 # 10-20" };
-    const textos = ["90000011", "/ayuda", "/start", "hola", "/cita Lola 2027-02-30 10:00 Control", "/cita Luna 2027-01-18 10:00 Control"];
+    // El texto libre de un dueño lo atiende el agente: su prueba está en 05-agente.test.js.
+    const textos = ["90000011", "/ayuda", "/start", "/cita Lola 2027-02-30 10:00 Control", "/cita Luna 2027-01-18 10:00 Control"];
     for (const recien_vinculado of [true, false]) {
       for (const texto of textos) {
         const { respuesta } = redactar(texto, { ...dueno, recien_vinculado });
@@ -312,7 +308,6 @@ describe("el documento escrito con separadores o con su etiqueta", () => {
     "Si el problema continúa, comuníquese con la clínica.";
   const YA_VINCULADO =
     "Este chat ya está vinculado a un dueño de la clínica y no se puede cambiar desde aquí. Envíe /ayuda para ver cómo pedir una cita.";
-  const RESPONDE_EL_PERSONAL = "Recibimos su mensaje. El personal de la clínica le responderá por este medio.";
 
   const ANDRES = { dueno_id: "2", nombre: "Andrés López", recien_vinculado: false, mascotas: [{ id_mascota: "M-002", nombre: "Michi" }] };
   const RECIEN_VINCULADO = { ...ANDRES, recien_vinculado: true };
@@ -335,14 +330,14 @@ describe("el documento escrito con separadores o con su etiqueta", () => {
     }
   }
 
-  /** El mensaje sigue siendo un texto para el personal, guardado como se escribió. */
+  /** El mensaje sigue siendo un texto libre, guardado como se escribió: de un dueño lo atiende el agente. */
   function seGuardaComoSeEscribio(texto) {
     assert.deepEqual(
       interpretar(texto),
       { ruta: "atender", chat_id: CHAT, tipo: "otro", texto, intencion: null, documento: null, cita: null, problemas: [] },
       texto,
     );
-    assert.equal(redactar(texto, ANDRES).respuesta, RESPONDE_EL_PERSONAL + PIE, texto);
+    assert.throws(() => redactar(texto, ANDRES), /lo atiende el agente/, texto);
     assert.equal(redactar(texto, SIN_DUENO).respuesta, PEDIR_DOCUMENTO + PIE, texto);
   }
 
@@ -408,7 +403,7 @@ describe("el documento escrito con separadores o con su etiqueta", () => {
   });
 
   for (const texto of ["Llamar al 3001234567", "Tengo 2 perros y 15000 pesos"]) {
-    test(`«${texto}» sigue siendo un texto para el personal y se guarda como se escribió`, () => {
+    test(`«${texto}» sigue siendo un texto libre y se guarda como se escribió`, () => {
       seGuardaComoSeEscribio(texto);
     });
   }

@@ -1,18 +1,19 @@
 # Automatización (n8n)
 
-`flujos/solicitudes.json` es el flujo de n8n que atiende el bot de Telegram de la clínica: reconoce al dueño por su chat, guarda cada mensaje como una solicitud con número de radicado, agenda citas con el comando `/cita` y siempre le responde a quien escribió, también cuando un dato es inválido o algo falla.
+`flujos/solicitudes.json` es el flujo de n8n que atiende el bot de Telegram de la clínica: reconoce al dueño por su chat, guarda cada mensaje como una solicitud con número de radicado, detecta las urgencias, agenda citas con el comando `/cita`, responde el texto libre con un agente de IA y siempre le responde a quien escribió, también cuando un dato es inválido o algo falla.
 
-No llama a ningún modelo de lenguaje. Las reglas de la clínica (domingos, horario, cupos) las aplica la base de datos con `agendar_cita`; el flujo solo revisa la forma de los datos.
+Las reglas de la clínica (domingos, horario, cupos) las aplica la base de datos con `agendar_cita`; el flujo solo revisa la forma de los datos. El agente propone y el código del flujo decide: la regla de urgencia, la validez de la salida del modelo y el paso a una persona no dependen del modelo ([agente/README.md](../agente/README.md)).
 
 | Contenido | Estado |
 |---|---|
-| Flujo de solicitudes por Telegram (`flujos/solicitudes.json`) | Hecho, con 100 pruebas automáticas |
-| Prueba con el bot real | Pendiente: la ejecuta el autor ([lista](#probar-con-el-bot)) |
+| Flujo de solicitudes por Telegram, con el agente (`flujos/solicitudes.json`) | Hecho, con 200 pruebas automáticas |
+| Flujo para ver la bitácora del agente (`flujos/bitacora.json`) | Hecho |
+| Prueba con el bot real | Comandos de la fase 4: hecha ([evidencias](evidencias/prueba-con-el-bot.md)). Agente con el modelo real: pendiente, la ejecuta el autor ([lista](../agente/README.md#probar-con-el-modelo-real)) |
 | Flujos programados de recordatorios (cita 24 h, vacuna 7 días) | Pendiente · fase 6 |
 
 ## Ruta rápida
 
-Requisitos: n8n 2.4.6 en ejecución (`docker compose up -d` desde la raíz) y las [dos credenciales](#credenciales) creadas en n8n con su nombre exacto. Los comandos se ejecutan desde la raíz del repositorio.
+Requisitos: n8n 2.4.6 en ejecución (`docker compose up -d` desde la raíz), las [tres credenciales](#credenciales) creadas en n8n con su nombre exacto y la base con la [migración de la fase 5](../datos/README.md#migraciones) aplicada. Los comandos se ejecutan desde la raíz del repositorio.
 
 1. Importar el flujo. Queda inactivo:
 
@@ -30,7 +31,7 @@ Requisitos: n8n 2.4.6 en ejecución (`docker compose up -d` desde la raíz) y la
 4. Escribirle al bot desde Telegram: `/start`.
 5. Al terminar, despublicar el flujo y cerrar el túnel con `scripts/tunel.sh apagar`.
 
-Para comprobar el flujo sin Telegram ni Supabase:
+Para comprobar el flujo sin Telegram, sin Supabase y sin el modelo real:
 
 ```bash
 cd automatizacion && npm install && npm test
@@ -46,7 +47,20 @@ flowchart TD
     S -- "no es texto" --> R(["Responder"])
     S -- "grupo o canal" --> X(("Fin, sin respuesta"))
     D --> G[("Registrar la solicitud")]
-    G --> W["Redactar la respuesta"]
+    G --> Y{"¿Quién atiende?"}
+    Y -- "comando, documento o chat sin vincular" --> W["Redactar la respuesta"]
+    Y -- "palabra de urgencia" --> J["Decidir la atención"]
+    Y -- "texto libre de un dueño vinculado" --> K[("Consultar el contexto")]
+    K --> L["Preparar la consulta"]
+    L --> N["Agente"]
+    M["Modelo Gemini"] -.- N
+    H["Cinco herramientas"] -.- N
+    N -- "respondió o falló" --> J
+    J --> B[("Registrar la decisión")]
+    B --> U["Preparar la respuesta"]
+    U --> R
+    B --> V["Preparar los avisos"]
+    V --> Z(["Avisar al personal"])
     W --> Q{"¿Hay que agendar una cita?"}
     Q -- "no" --> R
     Q -- "sí" --> A[("Agendar la cita")]
@@ -54,11 +68,11 @@ flowchart TD
     A -. "la base la rechaza o falla" .-> E["Explicar el rechazo"]
     C --> R
     E --> R
-    I & D & G & W & C & E -. "fallo inesperado" .-> P["Disculparse"]
+    I & D & G & W & C & E & K & L & J & B & U -. "fallo inesperado" .-> P["Disculparse"]
     P --> R
 ```
 
-Las líneas punteadas son las salidas de error. Todo camino de un chat privado termina en **Responder**, el único nodo que envía mensajes.
+Las flechas punteadas son las salidas de error; las líneas punteadas sin flecha, lo que el agente usa. Todo camino de un chat privado termina en **Responder**, el único nodo que le escribe a quien envió el mensaje. **Avisar al personal** solo escribe a los chats registrados en `personal_clinica`, y solo cuando la solicitud se escaló.
 
 | Nodo | Tipo en n8n | Qué hace |
 |---|---|---|
@@ -67,6 +81,7 @@ Las líneas punteadas son las salidas de error. Todo camino de un chat privado t
 | ¿Cómo se atiende? | Switch 3.2 | Separa el texto de un chat privado, lo que no es texto y lo que no se atiende |
 | Identificar al dueño | Postgres 2.6 | Busca al dueño por su chat y, si el mensaje es su documento, vincula el chat |
 | Registrar la solicitud | Postgres 2.6 | Guarda el mensaje en `solicitudes`; la base le asigna el radicado |
+| ¿Quién atiende? | Switch 3.2 | Envía la urgencia al código, el texto libre de un dueño vinculado al agente y todo lo demás a la respuesta fija |
 | Redactar la respuesta | Code 2 | Escribe la respuesta o deja lista la cita. Busca la mascota solo entre las del dueño |
 | ¿Hay que agendar una cita? | If 2.2 | Sigue hacia la base solo con una cita completa de una mascota propia |
 | Agendar la cita | Postgres 2.6 | Llama a `agendar_cita` y anota la cita en la solicitud, en una sola sentencia |
@@ -74,6 +89,16 @@ Las líneas punteadas son las salidas de error. Todo camino de un chat privado t
 | Explicar el rechazo | Code 2 | Regla de la clínica: el mensaje de la base. Otro fallo: una disculpa |
 | Disculparse | Code 2 | Escribe la disculpa para un fallo inesperado |
 | Responder | Telegram 1.2 | Envía la respuesta al chat |
+| Consultar el contexto | Postgres 2.6 | Lee la fecha de la clínica, el nombre del dueño y sus mascotas, para el modelo |
+| Preparar la consulta | Code 2 | Escribe lo que recibe el modelo, con el mensaje del dueño marcado como dato |
+| Agente | AI Agent 3.1 | Llama al modelo y a las herramientas, hasta seis vueltas, y entrega la salida y los pasos que dio |
+| Modelo Gemini | Google Gemini Chat Model 1 | El modelo de lenguaje del agente. Su identificador sale de `agente/configuracion.json` |
+| `consultar_disponibilidad`, `agendar_cita`, `consultar_preguntas_frecuentes`, `consultar_vacunas`, `escalar_a_persona` | Postgres Tool 2.6 | Las cinco herramientas del agente ([agente/herramientas.md](../agente/herramientas.md)) |
+| Decidir la atención | Code 2 | Valida la salida del agente y decide la respuesta, si se escala y qué queda en la bitácora. También atiende la urgencia, sin modelo |
+| Registrar la decisión | Postgres 2.6 | Clasifica la solicitud y anota la bitácora, en una sola sentencia. Devuelve los chats del personal si se escaló |
+| Preparar la respuesta | Code 2 | Entrega la respuesta a **Responder** |
+| Preparar los avisos | Code 2 | Un mensaje por cada chat del personal, solo si la solicitud se escaló |
+| Avisar al personal | Telegram 1.2 | Envía los avisos. Si uno no se puede entregar, sigue con los demás |
 
 ## Mensajes que entiende el bot
 
@@ -81,11 +106,12 @@ Solo atiende chats privados y mensajes de texto.
 
 | Mensaje | Qué hace el bot |
 |---|---|
-| Cualquier texto desde un chat sin vincular | Pide el documento del dueño |
+| Cualquier texto con una palabra de urgencia, también dentro de `/cita` o desde un chat sin vincular | Responde que llame a la clínica o lleve a su mascota de inmediato, no agenda nada y avisa al personal ([regla](#la-regla-de-urgencia)) |
+| Cualquier otro texto desde un chat sin vincular | Pide el documento del dueño |
 | Un número de 5 a 15 dígitos, solo o con su etiqueta: `90000012`, `90.000.012`, `CC 90000012`, `Mi cédula es 90000012` | Lo toma como documento ([regla](#cuándo-un-mensaje-es-un-documento)): vincula el chat y saluda al dueño por su nombre |
 | `/start` o `/ayuda` | Muestra el comando de la cita con un ejemplo y las mascotas del dueño |
 | `/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>` | Agenda la cita y la confirma, o explica qué dato está mal |
-| Cualquier otro texto | Lo registra y avisa que responde el personal de la clínica |
+| Cualquier otro texto de un dueño vinculado | Lo atiende el agente: responde preguntas frecuentes, vacunas y disponibilidad, agenda una cita si el mensaje trae todos los datos y pasa a una persona lo que no debe resolver ([agente/README.md](../agente/README.md)) |
 | Foto, sticker, nota de voz u otro mensaje sin texto | Avisa que solo lee texto. No se registra |
 
 Todo mensaje de texto queda en `solicitudes` con `canal = 'telegram'`, y su respuesta lleva el radicado. `<mascota>` es el nombre, sin importar mayúsculas, o el identificador (`M-012`) de una mascota de quien escribe.
@@ -153,6 +179,24 @@ Su solicitud quedó registrada sin cita.
 Número de radicado: SOL-0005
 ```
 
+**Urgencia:** `Mi perro se comió un veneno para ratas`
+
+```text
+Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.
+
+No se agendó ninguna cita con este mensaje. Su solicitud quedó marcada como urgente para el personal de la clínica.
+
+Número de radicado: SOL-0006
+```
+
+**Texto libre que responde el agente:** `¿Cuánto cuesta la consulta general?`. El texto lo redacta el modelo con lo que devuelve su herramienta, así que puede variar; el flujo le añade el radicado.
+
+```text
+La consulta general cuesta $60.000.
+
+Número de radicado: SOL-0007
+```
+
 <details>
 <summary>Las demás respuestas</summary>
 
@@ -165,7 +209,9 @@ Número de radicado: SOL-0005
 | Faltan datos en `/cita` | `- Faltan datos. Se necesitan la mascota, la fecha, la hora y el motivo.` |
 | Motivo muy corto o muy largo | `- El motivo debe tener entre 3 y 200 caracteres; el suyo tiene 2.` |
 | Domingo | `El 2027-01-17 es domingo y la clínica no atiende. Elija un día de lunes a sábado.` y `Su solicitud quedó registrada sin cita.` |
-| Otro texto | `Recibimos su mensaje. El personal de la clínica le responderá por este medio.` |
+| El agente escala con su propia respuesta: una cancelación, datos de otro dueño, un tema ajeno | La respuesta del agente y, aparte, `Una persona de la clínica le dará seguimiento por este medio.` |
+| El agente no pudo responder, su salida no es válida o su confianza es menor que 0.7 | `Recibimos su mensaje. Una persona de la clínica le dará seguimiento por este medio.` |
+| La respuesta del agente nombraba un medicamento o una dosis | `Por este medio no podemos dar diagnósticos ni indicar medicamentos o dosis: un veterinario debe revisar a su mascota. Una persona de la clínica le dará seguimiento por este medio.` |
 | Mensaje sin texto (sin radicado) | `Por ahora solo puedo leer mensajes de texto. Escriba su solicitud o envíe /ayuda para ver cómo pedir una cita.` |
 | Fallo inesperado | `Lo sentimos, no pudimos procesar su mensaje en este momento. Intente de nuevo en unos minutos o comuníquese con la clínica.` |
 
@@ -203,6 +249,16 @@ Para vincular el chat se usan solo los dígitos. Un mensaje así se atiende igua
 | `Llamar al 3001234567`, `Tengo 2 perros y 15000 pesos` | No. Se guarda como se escribió |
 | `/cita Luna 2026-12-21 10:00 Control` | No. Es el comando de la cita |
 
+### La regla de urgencia
+
+Se aplica a todo mensaje de texto de un chat privado, antes que cualquier otra regla: antes de leer un documento, de interpretar `/cita` y de llamar al agente.
+
+- **Qué busca.** Las raíces `convuls`, `venen`, `intoxic`, `sangr` y `hemorrag`, sin importar mayúsculas ni tildes. Son raíces y no frases: «veneno», «envenenado» y «envenenamiento» la activan por igual.
+- **Qué hace.** Guarda la solicitud con `intencion = 'urgencia'`, `prioridad = 'alta'`, `es_urgencia = true` y `escalada = true`, deja una fila en la bitácora, responde que llame o vaya a la clínica y avisa al personal.
+- **Qué no hace.** No llama al modelo y no agenda ninguna cita, aunque el mensaje sea un `/cita` completo.
+
+Se prefiere una falsa alarma a pasar por alto una urgencia: «Max ya no sangra» también la activa. La respuesta no trae un teléfono porque los datos de prueba no tienen uno de la clínica.
+
 ### Qué pasa cuando algo falla
 
 
@@ -213,8 +269,13 @@ Para vincular el chat se usan solo los dígitos. Un mensaje así se atiende igua
 | `agendar_cita` falla por otra causa | La disculpa y el radicado | La solicitud, sin cita |
 | La base no responde o rechaza guardar la solicitud | La disculpa | Ninguna solicitud |
 | Un nodo de código falla | La disculpa | Lo guardado hasta ese punto |
+| El modelo falla, no responde, agota sus seis vueltas o devuelve algo que no cumple el esquema | Que una persona le dará seguimiento, y el radicado | La solicitud, escalada, con su fila en la bitácora |
+| Una herramienta del agente falla | Que una persona le dará seguimiento, y el radicado | La solicitud, escalada, con su fila en la bitácora |
+| La base rechaza una cita que pidió el agente | Lo que explique el agente con el mensaje de la base | La solicitud, sin cita |
+| No se puede guardar la decisión | La disculpa | La solicitud, sin clasificar |
+| Un aviso al personal no se puede entregar | Su respuesta, sin cambios | La solicitud, escalada. Los demás avisos se envían |
 
-La disculpa nunca lleva detalles técnicos. Agendar la cita y anotarla en la solicitud es una sola sentencia: las dos cosas quedan hechas o ninguna.
+La disculpa y el aviso de seguimiento nunca llevan detalles técnicos. Agendar la cita y anotarla en la solicitud es una sola sentencia: las dos cosas quedan hechas o ninguna.
 
 <details>
 <summary>Cómo reconoce el flujo un rechazo de la base</summary>
@@ -232,29 +293,43 @@ Una prueba compara esa lista con `datos/esquema.sql` y falla si dejan de coincid
 - Un documento escrito dentro de una frase que no cumple esa regla, como `90000012 es mi documento`, sí queda en la solicitud, tal como se escribió ([limitación](#limitaciones-conocidas)).
 - La respuesta es la misma si un documento no existe o si su dueño ya tiene otro chat, para no revelar qué documentos están registrados.
 - Las consultas reciben los datos como parámetros, nunca dentro del texto de la consulta.
-- Las respuestas se envían en modo HTML con `&`, `<` y `>` escapados: nada de lo que escribe el dueño se interpreta como formato.
+- Las respuestas y los avisos se envían en modo HTML con `&`, `<` y `>` escapados: nada de lo que escribe el dueño o el modelo se interpreta como formato.
+- El modelo recibe la fecha de la clínica, el nombre del dueño, el nombre y la especie de sus mascotas y el mensaje. El documento, el teléfono y la dirección no salen de la base.
+- Las herramientas del agente trabajan con el dueño que fija el flujo: el modelo no puede leer ni cambiar datos de otro dueño ([agente/herramientas.md](../agente/herramientas.md#tres-reglas-que-cumplen-todas)).
+- El aviso al personal lleva el radicado, el nombre del dueño si se conoce, el motivo y el mensaje. No lleva documento, teléfono ni dirección.
 
 ## Credenciales
 
-El archivo no contiene ningún token, contraseña ni cadena de conexión. Nombra dos credenciales, que deben existir en n8n **antes de importar**, con el nombre exacto:
+Los archivos de los flujos no contienen ningún token, clave, contraseña ni cadena de conexión. Nombran tres credenciales, que deben existir en n8n **antes de importar**, con el nombre exacto:
 
 | Nombre | Tipo en n8n | La usan | Cómo se crea |
 |---|---|---|---|
-| `Telegram account` | Telegram API | Mensaje de Telegram, Responder | [Guía de configuración, «Bot de Telegram»](../docs/configuracion-manual.md#bot-de-telegram) |
-| `Supabase Patitas` | Postgres | Identificar al dueño, Registrar la solicitud, Agendar la cita | [Guía de configuración](../docs/configuracion-manual.md) |
+| `Telegram account` | Telegram API | Mensaje de Telegram, Responder, Avisar al personal | [Guía de configuración, «Bot de Telegram»](../docs/configuracion-manual.md#bot-de-telegram) |
+| `Supabase Patitas` | Postgres | Los cinco nodos de Postgres, las cinco herramientas del agente y el flujo de la bitácora | [Guía de configuración, «Credencial de Postgres en n8n»](../docs/configuracion-manual.md#credencial-de-postgres-en-n8n) |
+| `Google Gemini(PaLM) Api account` | Google Gemini(PaLM) Api | Modelo Gemini | [Guía de configuración, «Clave del modelo de lenguaje»](../docs/configuracion-manual.md#clave-del-modelo-de-lenguaje) |
 
-Al importar, n8n enlaza cada credencial por su nombre y su tipo. El identificador de `Supabase Patitas` en el archivo (`pendiente-crear-en-n8n`) es un marcador: n8n lo cambia por el de la credencial real.
+Al importar, n8n enlaza cada credencial por su nombre y su tipo. El identificador de `Supabase Patitas` y el de `Google Gemini(PaLM) Api account` en los archivos (`pendiente-crear-en-n8n`) son un marcador: n8n los cambia por los de las credenciales reales.
+
+`Google Gemini(PaLM) Api account` es el nombre que n8n le pone a una credencial de Google Gemini al crearla. Si la del n8n que se usa tiene otro nombre, hay que cambiárselo o elegirla en el nodo **Modelo Gemini** después de importar.
 
 ## Importar y activar
 
-1. Comprobar que las dos credenciales existen en n8n.
+1. Comprobar que las tres credenciales existen en n8n y que la base tiene la [migración de la fase 5](../datos/README.md#migraciones).
 2. Importar con el comando de la [ruta rápida](#ruta-rápida). La carpeta `flujos/` está montada dentro del contenedor de n8n en `/flujos`.
-3. Abrir el flujo y revisar que los tres nodos de Postgres muestren `Supabase Patitas` y los dos de Telegram, `Telegram account`. Si alguno aparece sin credencial, elegirla en el nodo y guardar.
+3. Abrir el flujo y revisar las credenciales: los cinco nodos de Postgres y las cinco herramientas del agente muestran `Supabase Patitas`; los tres nodos de Telegram, `Telegram account`; y **Modelo Gemini**, `Google Gemini(PaLM) Api account`. Si alguno aparece sin credencial, elegirla en el nodo y guardar.
 4. Abrir el túnel con `scripts/tunel.sh iniciar`. Telegram solo entrega mensajes a una dirección HTTPS pública.
 5. Publicar el flujo con **Publish**.
+6. Registrar el chat de quien recibirá los avisos de las solicitudes escaladas ([datos/README.md](../datos/README.md#personal-de-la-clínica)).
+
+El flujo de la bitácora se importa aparte y no se publica: se ejecuta a mano con **Execute workflow** ([agente/README.md](../agente/README.md#bitácora)).
+
+```bash
+docker compose exec n8n n8n import:workflow --input=/flujos/bitacora.json
+```
 
 Lo que conviene saber:
 
+- **Sin la migración, el agente no funciona.** Si la base no tiene la tabla `personal_clinica` ni la función `agendar_cita_de_solicitud`, guardar la decisión falla y quien escribe recibe la disculpa.
 - **Un bot, un webhook.** Telegram entrega los mensajes de un bot a una sola dirección. Si otro flujo activo usa la credencial `Telegram account`, el último que se activa se queda con los mensajes. Mientras se prueba este flujo, los demás flujos de ese bot deben estar despublicados.
 - **Cada arranque del túnel cambia la dirección.** Al reiniciarse, n8n vuelve a registrar el webhook de los flujos publicados; no hay que publicar de nuevo.
 - **Antes de cerrar el túnel, despublicar el flujo.** Sin túnel, n8n intentaría registrar en Telegram la dirección local, que Telegram no acepta.
@@ -279,11 +354,15 @@ Con el flujo publicado y el túnel abierto. Los documentos de prueba son `900000
 - [ ] Horario lleno: con los dos veterinarios ocupados, otra mascota recibe `No hay veterinario disponible…`. Un dueño de los datos de prueba tiene dos mascotas como máximo, así que hace falta un segundo chat vinculado a otro dueño. Con un solo chat: antes de pedir la cita de Pipo, agendar en ese horario la de una mascota de otro dueño con el servidor MCP (herramienta `agendar_cita`); el rechazo aparece entonces al pedir la de Pipo.
 - [ ] `/cita Lola <un domingo> 10:00 Control general`: responde con el mensaje de la base sobre el domingo.
 - [ ] Un sticker: avisa que solo lee texto.
+- [ ] `Mi perro se comió un veneno para ratas`: responde que llame o vaya a la clínica, no agenda nada y el chat registrado como personal recibe el aviso.
+- [ ] `¿Cuánto cuesta la consulta general?`: responde el agente con el precio.
+
+Los demás mensajes para el agente están en la [lista de agente/README.md](../agente/README.md#probar-con-el-modelo-real).
 
 Comprobar en Supabase (SQL Editor) lo que quedó guardado:
 
 ```sql
-select radicado, dueno_id, texto, intencion, id_cita, creado_en
+select radicado, dueno_id, texto, intencion, prioridad, es_urgencia, escalada, id_cita, creado_en
   from solicitudes
  order by creado_en desc
  limit 10;
@@ -303,23 +382,28 @@ npm install   # solo la primera vez
 npm test
 ```
 
-Necesitan Docker y las imágenes `postgres:15-alpine` y `n8nio/n8n:2.4.6`, que no se descargan solas. Levantan una base desechable con `datos/esquema.sql` y `datos/datos-de-prueba.sql`, y un n8n desechable de la misma versión del proyecto. No tocan Supabase, el n8n del proyecto ni Telegram, y borran sus contenedores al terminar. Tardan unos 15 segundos.
+Necesitan Node.js 20.10 o superior, Docker y las imágenes `postgres:15-alpine` y `n8nio/n8n:2.4.6`, que no se descargan solas. Levantan una base desechable con `datos/esquema.sql` y `datos/datos-de-prueba.sql`, y un n8n desechable de la misma versión del proyecto. No tocan Supabase, el n8n del proyecto, Telegram ni un modelo de lenguaje real, y borran sus contenedores al terminar. Tardan cerca de un minuto.
+
+Dentro del n8n desechable, Telegram y el modelo son de mentira: `pruebas/telegram-de-mentira.mjs` anota lo que el flujo envía, y `pruebas/modelo-de-mentira.mjs` responde, turno por turno, lo que dice cada prueba y anota lo que el flujo le pidió. Así se comprueba qué recibe el modelo y qué hace el flujo con cada respuesta posible, sin red y con el mismo resultado cada vez.
 
 | Archivo | Qué comprueba |
 |---|---|
 | `pruebas/01-mensajes.test.js` | Las funciones que interpretan el mensaje y escriben cada respuesta, y que la lista de rechazos coincide con `datos/esquema.sql` |
-| `pruebas/02-flujo.test.js` | El archivo del flujo: nodos y versiones, conexiones, salidas de error, credenciales solo por nombre, ningún secreto, consultas con parámetros, y que el código y las consultas son los de `codigo/` y `consultas/` |
-| `pruebas/03-consultas.test.js` | Cada consulta, leída del flujo y ejecutada con sus parámetros contra la base desechable |
-| `pruebas/04-conversacion.test.js` | Una conversación de 27 mensajes con el flujo sin modificar dentro de n8n 2.4.6: n8n lo importa y lo publica, cada mensaje entra por el webhook del Telegram Trigger y la respuesta sale por el nodo de Telegram hacia una API de Telegram de mentira (`pruebas/telegram-de-mentira.mjs`) |
+| `pruebas/02-flujo.test.js` | Los archivos de los dos flujos: nodos y versiones, conexiones, salidas de error, credenciales solo por nombre, ningún secreto, consultas con parámetros, y que el código, las consultas, el prompt, el esquema y el modelo son los de `codigo/`, `consultas/` y `agente/`. También, que las herramientas reciben el dueño del flujo y no del modelo |
+| `pruebas/03-consultas.test.js` | Cada consulta de la fase 4, leída del flujo y ejecutada con sus parámetros contra la base desechable |
+| `pruebas/04-conversacion.test.js` | Una conversación de 27 mensajes con el flujo sin modificar dentro de n8n 2.4.6: n8n lo importa y lo publica, cada mensaje entra por el webhook del Telegram Trigger y la respuesta sale por el nodo de Telegram hacia la API de Telegram de mentira. Sin nadie registrado como personal |
+| `pruebas/05-agente.test.js` | Las funciones del agente: la regla de urgencia, el validador del esquema, la revisión de dosis, cada decisión del código, lo que recibe el modelo, los avisos y los casos de prueba de `agente/` |
+| `pruebas/06-herramientas.test.js` | Las consultas de la fase 5 contra la base desechable: las cinco herramientas, el contexto, el registro de la decisión y la bitácora. Incluye la mascota de otro dueño y el texto que intenta cambiar la consulta |
+| `pruebas/07-agente-en-n8n.test.js` | Una conversación de 18 mensajes con el agente dentro de n8n 2.4.6 y el modelo de mentira: la urgencia, cada herramienta, cada motivo para escalar, los avisos al personal con un chat que bloqueó al bot, lo que quedó guardado, lo que recibió el modelo y el flujo de la bitácora |
 
 Para ejecutar solo algunas: `npm test -- --test-name-pattern="domingo"`.
 
 ## Cambiar el flujo
 
-El código de los nodos Code y las consultas no se editan dentro del JSON ni en n8n: viven en `codigo/` y `consultas/`, y un script los copia al flujo.
+El código de los nodos Code y las consultas no se editan dentro del JSON ni en n8n: viven en `codigo/` y `consultas/`, y un script los copia a los flujos. Lo mismo vale para el prompt del sistema, el esquema de la salida y el identificador del modelo, que viven en [`agente/`](../agente/README.md#una-sola-fuente).
 
-1. Editar el archivo en `codigo/` o `consultas/`.
-2. Ejecutar `npm run construir`.
+1. Editar el archivo en `codigo/`, `consultas/` o `agente/`.
+2. Ejecutar `npm run construir`. Para saber si los flujos están al día sin cambiarlos: `node construir.js --comprobar`.
 3. Ejecutar `npm test`. Una prueba falla si el flujo y los archivos no coinciden.
 4. Importar el flujo de nuevo ([Importar y activar](#importar-y-activar)).
 
@@ -335,35 +419,52 @@ docker compose exec n8n n8n export:workflow --id=<id-del-flujo> --output=/flujos
 cd automatizacion && npm run construir && npm test
 ```
 
-`npm run construir` deja la exportación como va en el repositorio: quita lo que n8n añade (su identificador del flujo, fechas y datos de la cuenta), guarda el flujo inactivo, devuelve el identificador de `Supabase Patitas` al marcador y vuelve a copiar el código y las consultas. Una prueba exporta el flujo desde n8n 2.4.6 y comprueba que así se obtiene el mismo archivo.
+`npm run construir` deja la exportación como va en el repositorio: quita lo que n8n añade (su identificador del flujo, fechas y datos de la cuenta), guarda el flujo inactivo, devuelve al marcador el identificador de `Supabase Patitas` y el de la credencial del modelo, y vuelve a copiar el código, las consultas, el prompt y el modelo. Una prueba exporta el flujo desde n8n 2.4.6 y comprueba que así se obtiene el mismo archivo.
+
+Al cambiar una herramienta del agente en n8n, sus parámetros deben seguir leyendo el dueño y el radicado de otros nodos (`$('Identificar al dueño').first().json.dueno_id`), nunca de `$json`: dentro de una herramienta, el modelo puede sobrescribir `$json`. Una prueba lo vigila.
 
 ## Estructura
 
 ```text
 automatizacion/
-├── flujos/solicitudes.json      El flujo que se importa en n8n
+├── flujos/
+│   ├── solicitudes.json         El flujo del bot, con el agente
+│   └── bitacora.json            El flujo que muestra las últimas decisiones del agente
 ├── codigo/                      Código de los nodos Code
 │   ├── comun.js                 Textos y funciones que comparten los nodos
 │   ├── interpretar-mensaje.js   Qué es el mensaje y si los datos tienen forma válida
-│   ├── redactar-respuesta.js    La respuesta, o la cita lista para agendar
+│   ├── urgencia.js              La regla de urgencia
+│   ├── redactar-respuesta.js    La respuesta fija, o la cita lista para agendar
 │   ├── confirmar-cita.js        La confirmación de la cita
 │   ├── explicar-rechazo.js      El rechazo de la base o la disculpa
-│   └── disculparse.js           La disculpa por un fallo inesperado
+│   ├── disculparse.js           La disculpa por un fallo inesperado
+│   ├── preparar-consulta.js     Lo que recibe el modelo
+│   ├── decidir-atencion.js      Qué se responde, si se escala y qué queda en la bitácora
+│   ├── validar-salida.js        El validador del esquema de la salida
+│   ├── dosis.js                 La revisión de medicamentos y dosis
+│   ├── preparar-respuesta.js    La respuesta para quien escribió
+│   └── preparar-avisos.js       Los avisos para el personal
 ├── consultas/                   Consultas de los nodos de Postgres
 │   ├── identificar-dueno.sql
 │   ├── registrar-solicitud.sql
-│   └── agendar-cita.sql
-├── construir.js                 Copia codigo/ y consultas/ dentro del flujo
+│   ├── agendar-cita.sql
+│   ├── consultar-contexto.sql
+│   ├── registrar-decision.sql
+│   ├── herramienta-*.sql        Una por cada herramienta del agente
+│   └── ultimas-decisiones.sql   La consulta del flujo de la bitácora
+├── construir.js                 Copia codigo/, consultas/ y agente/ dentro de los flujos
 ├── pruebas/                     Pruebas y su ejecutor (ejecutar.sh)
 ├── evidencias/                  Prueba con el bot real y sus capturas
 └── package.json
 ```
 
-Cada archivo de `codigo/` exporta una función pura, que las pruebas importan, y la función `nodo`, que es lo que n8n ejecuta.
+Cada archivo de `codigo/` que es un nodo exporta una función pura, que las pruebas importan, y la función `nodo`, que es lo que n8n ejecuta. `comun.js`, `urgencia.js`, `validar-salida.js` y `dosis.js` no son nodos: `construir.js` los copia dentro de los nodos que los usan.
 
 ## Limitaciones conocidas
 
-- **Solo entiende el comando `/cita`.** El texto libre se registra y lo responde el personal. Interpretarlo y detectar urgencias es trabajo del agente de la fase 5.
+- **El agente solo atiende a dueños vinculados.** El texto libre de un chat sin vincular recibe la petición del documento, salvo que traiga una palabra de urgencia. Las demás limitaciones del agente están en [agente/README.md](../agente/README.md#limitaciones-conocidas).
+- **El texto de `/ayuda` no nombra al agente.** Sigue diciendo que cualquier otro mensaje «lo responde el personal de la clínica», como en la fase 4.
+- **El agente no pasa por el comando `/cita`.** `/cita` conserva sus respuestas fijas; el agente agenda solo desde el texto libre.
 - **El documento es la única prueba de identidad.** Quien conozca el documento de un dueño que aún no ha vinculado su chat puede vincular el suyo. No hay límite de intentos.
 - **Un documento dentro de una frase más larga se guarda como se escribió.** Solo el mensaje que cumple la [regla del documento](#cuándo-un-mensaje-es-un-documento) se reemplaza por el texto fijo. `90000012 es mi documento`, `Mi cédula es 90000012.` (con punto final) o `Hola, mi cédula es 90000012` quedan en `solicitudes.texto` con el número, y el chat no se vincula: el bot vuelve a pedir el documento.
 - **Un número enviado solo se toma por documento.** Un teléfono (`300 123 4567`) o una fecha (`2026-12-21`) sin más texto cumplen la regla: el flujo intenta vincular con ese número y la solicitud guarda el texto fijo, no lo escrito.
@@ -373,4 +474,4 @@ Cada archivo de `codigo/` exporta una función pura, que las pruebas importan, y
 - **Los mensajes sin texto no se registran** y su respuesta no lleva radicado.
 - **Los rechazos de la base se reconocen por su texto**, no por su código ([detalle](#validaciones-y-errores)). Una regla nueva de `agendar_cita` que no esté en la lista recibe la disculpa hasta que se añada.
 - **La fecha del ejemplo es fija** (`2027-01-18`). Es una muestra del formato, no una fecha disponible.
-- **No se ha probado todavía con el bot real.** Las pruebas usan una API de Telegram de mentira: falta ver el registro del webhook en Telegram y cómo se muestran los mensajes en la aplicación.
+- **El agente no se ha probado todavía con el bot real ni con el modelo real.** Los comandos de la fase 4 sí ([evidencias](evidencias/prueba-con-el-bot.md)). Las pruebas automáticas usan un Telegram y un modelo de mentira: falta ver cómo responde Gemini a los [casos de prueba](../agente/casos-de-prueba.json).

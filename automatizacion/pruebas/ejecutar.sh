@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# Pruebas del flujo de solicitudes por Telegram.
+# Pruebas del flujo de solicitudes por Telegram y de su agente.
 #
 # Qué hace:
 #   1. Levanta un PostgreSQL 15 desechable en Docker, sin volumen.
 #   2. Aplica datos/esquema.sql y después datos/datos-de-prueba.sql.
 #   3. Ejecuta las pruebas de Node. Las de la conversación abren además un n8n
 #      desechable, de la misma versión del proyecto, que ejecuta el flujo real
-#      contra esa base.
+#      contra esa base, con un Telegram y un modelo de lenguaje de mentira.
 #   4. Borra los contenedores al terminar, también cuando algo falla.
 #
 # Uso (desde la carpeta automatizacion):
@@ -15,7 +15,8 @@
 #   npm test -- --test-name-pattern="domingo"    solo las pruebas que coincidan
 #
 # Necesita Docker, las imágenes postgres:15-alpine y n8nio/n8n:2.4.6, y haber
-# ejecutado «npm install». Nunca toca Supabase, el n8n del proyecto ni Telegram.
+# ejecutado «npm install». Nunca toca Supabase, el n8n del proyecto, Telegram
+# ni un modelo de lenguaje real.
 # Termina con código 0 si todo pasó y con 1 si algo falló.
 
 set -u

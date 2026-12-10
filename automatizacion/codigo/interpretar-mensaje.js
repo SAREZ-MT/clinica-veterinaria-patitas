@@ -2,6 +2,7 @@
 // No consulta la base ni aplica reglas de la clínica: solo revisa la forma del mensaje.
 
 import { entreComillas, mensajeParaTelegram } from "./comun.js";
+import { raizDeUrgencia } from "./urgencia.js";
 
 /** Texto con el que se registra el mensaje que trae un documento: el número no se guarda en la solicitud. */
 export const TEXTO_DE_VINCULACION = "Envío del documento para vincular el chat.";
@@ -80,9 +81,10 @@ function interpretarCita([mascota, fecha, hora, ...palabras]) {
  * @returns {object} Siempre trae `ruta`:
  *   - `descartar`: no es un chat privado; el flujo termina sin responder.
  *   - `responder`: el mensaje no es texto; trae `chat_id` y la `respuesta`.
- *   - `atender`: es texto; trae `chat_id`, `tipo` (`documento`, `ayuda`, `cita`
- *     u `otro`), el `texto` y la `intencion` con que se registra la solicitud,
- *     el `documento` si lo es, solo con sus dígitos, y la `cita` pedida o sus `problemas`.
+ *   - `atender`: es texto; trae `chat_id`, `tipo` (`urgencia`, `documento`,
+ *     `ayuda`, `cita` u `otro`), el `texto` y la `intencion` con que se registra
+ *     la solicitud, el `documento` si lo es, solo con sus dígitos, y la `cita`
+ *     pedida o sus `problemas`.
  */
 export function interpretarMensaje(actualizacion) {
   const mensaje = actualizacion?.message;
@@ -97,6 +99,12 @@ export function interpretarMensaje(actualizacion) {
   }
 
   const otro = { ruta: "atender", chat_id: chatId, tipo: "otro", texto, intencion: null, documento: null, cita: null, problemas: [] };
+  // La urgencia se revisa antes que todo lo demás: también en un /cita o en
+  // el mensaje de un chat que aún no está vinculado.
+  if (raizDeUrgencia(texto)) {
+    return { ...otro, tipo: "urgencia", intencion: "urgencia" };
+  }
+
   const documento = leerDocumento(texto);
   if (documento) {
     return { ...otro, tipo: "documento", texto: TEXTO_DE_VINCULACION, documento };

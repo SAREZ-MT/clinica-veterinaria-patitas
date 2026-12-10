@@ -1,6 +1,10 @@
 // Nodo «Redactar la respuesta»: con el mensaje, el dueño del chat y el radicado,
 // escribe la respuesta o deja lista la cita para que la base la agende.
 // Solo usa el nombre del dueño y los nombres de sus propias mascotas.
+//
+// Atiende lo que tiene una respuesta fija: los comandos, el documento y el chat
+// sin vincular. Una urgencia y el texto libre de un dueño no pasan por aquí: el
+// nodo «¿Quién atiende?» los envía a la regla de urgencia y al agente.
 
 import { FORMATO_CITA, ejemploDeCita, entreComillas, formatoYEjemplo, lineaDeRadicado, mensajeParaTelegram } from "./comun.js";
 
@@ -15,8 +19,6 @@ const NO_VINCULADO =
 
 const YA_VINCULADO =
   "Este chat ya está vinculado a un dueño de la clínica y no se puede cambiar desde aquí. Envíe /ayuda para ver cómo pedir una cita.";
-
-const RESPONDE_EL_PERSONAL = "Recibimos su mensaje. El personal de la clínica le responderá por este medio.";
 
 /** «Luna (M-001), Toby (M-005) y Max (M-006)». */
 function enumerar(partes, ultimoNexo) {
@@ -63,7 +65,7 @@ function paraElDueno(mensaje, dueno) {
     return { texto: dueno.recien_vinculado ? `Hola, ${dueno.nombre}. Este chat quedó vinculado a su registro en la clínica.\n\n${propias}` : YA_VINCULADO };
   }
   if (mensaje.tipo === "ayuda") return { texto: propias };
-  if (mensaje.tipo !== "cita") return { texto: RESPONDE_EL_PERSONAL };
+  if (mensaje.tipo !== "cita") throw new Error("El texto libre de un dueño lo atiende el agente, no este nodo.");
   if (!mensaje.cita) return { texto: citaSinAgendar(mensaje.problemas, mascotas[0]) };
 
   const { mascota: termino, fecha, hora, motivo } = mensaje.cita;
@@ -88,6 +90,7 @@ function paraElDueno(mensaje, dueno) {
  *   verdadero, `cita` trae lo que necesita la base y la respuesta se escribe después.
  */
 export function redactarRespuesta(mensaje, filaDueno, radicado) {
+  if (mensaje.tipo === "urgencia") throw new Error("Una urgencia la atiende la regla de urgencia, no este nodo.");
   const { texto, cita = null } = filaDueno?.dueno_id ? paraElDueno(mensaje, filaDueno) : paraChatSinVincular(mensaje);
   if (cita) {
     return { chat_id: mensaje.chat_id, respuesta: null, agendar: true, radicado, cita };

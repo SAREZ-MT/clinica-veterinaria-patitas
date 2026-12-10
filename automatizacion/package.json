@@ -9,7 +9,7 @@
     "test": "bash pruebas/ejecutar.sh"
   },
   "engines": {
-    "node": ">=20.6"
+    "node": ">=20.10"
   },
   "devDependencies": {
     "pg": "^8.23.1"

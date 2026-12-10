@@ -13,6 +13,7 @@ import vm from "node:vm";
 import pg from "pg";
 
 export const RUTA_FLUJO = fileURLToPath(new URL("../flujos/solicitudes.json", import.meta.url));
+export const RUTA_BITACORA = fileURLToPath(new URL("../flujos/bitacora.json", import.meta.url));
 export const RUTA_ESQUEMA = fileURLToPath(new URL("../../datos/esquema.sql", import.meta.url));
 
 export const TIPO = {
@@ -20,13 +21,20 @@ export const TIPO = {
   telegram: "n8n-nodes-base.telegram",
   postgres: "n8n-nodes-base.postgres",
   codigo: "n8n-nodes-base.code",
+  agente: "@n8n/n8n-nodes-langchain.agent",
+  modelo: "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+  herramienta: "n8n-nodes-base.postgresTool",
+  manual: "n8n-nodes-base.manualTrigger",
 };
+
+/** Las cinco herramientas del agente: el nombre del nodo es el que ve el modelo. */
+export const HERRAMIENTAS = ["consultar_disponibilidad", "agendar_cita", "consultar_preguntas_frecuentes", "consultar_vacunas", "escalar_a_persona"];
 
 // --- El archivo del flujo ------------------------------------------------------
 
-/** El flujo tal como está en el repositorio: su texto y el mismo texto ya interpretado. */
-export function leerFlujo() {
-  const texto = readFileSync(RUTA_FLUJO, "utf8");
+/** Un flujo tal como está en el repositorio: su texto y el mismo texto ya interpretado. Por defecto, el de solicitudes. */
+export function leerFlujo(ruta = RUTA_FLUJO) {
+  const texto = readFileSync(ruta, "utf8");
   return { texto, flujo: JSON.parse(texto) };
 }
 
@@ -41,14 +49,17 @@ export function nodo(flujo, nombre) {
  * Calcula una expresión de n8n del tipo «={{ ... }}».
  *
  * @param {string} expresion
- * @param {{ json: object, salidas?: Record<string, object> }} contexto
- *   `json` es el dato que recibe el nodo; `salidas`, lo que entregaron los nodos anteriores.
+ * @param {{ json?: object, salidas?: Record<string, object>, delModelo?: Record<string, unknown> }} contexto
+ *   `json` es el dato que recibe el nodo; `salidas`, lo que entregaron los nodos
+ *   anteriores; `delModelo`, los argumentos con que el modelo llama a una
+ *   herramienta, que la expresión lee con `$fromAI`.
  */
-export function evaluar(expresion, { json, salidas = {} }) {
+export function evaluar(expresion, { json, salidas = {}, delModelo = {} }) {
   const partes = /^=\{\{(.*)\}\}$/s.exec(expresion);
   if (!partes) throw new Error(`No es una expresión de n8n: ${expresion}`);
   const $ = (nombre) => ({ first: () => ({ json: salidas[nombre] }) });
-  return new Function("$json", "$", `return (${partes[1]});`)(json, $);
+  const $fromAI = (clave) => delModelo[clave];
+  return new Function("$json", "$", "$fromAI", `return (${partes[1]});`)(json, $, $fromAI);
 }
 
 /**
@@ -164,6 +175,33 @@ export function actualizacion(chatId, contenido, tipoDeChat = "private") {
   };
 }
 
+// --- El modelo de lenguaje de mentira ------------------------------------------
+
+/** Una salida del agente que cumple el esquema fijo; `cambios` reemplaza los campos que interesan a cada prueba. */
+export function salidaDelAgente(cambios = {}) {
+  return {
+    intencion: "otro",
+    prioridad: "media",
+    es_urgencia: false,
+    escalar: false,
+    motivo_escalamiento: null,
+    confianza: 0.95,
+    datos: { mascota: null, fecha: null, hora: null, motivo: null },
+    respuesta_usuario: "Con gusto.",
+    ...cambios,
+  };
+}
+
+/** Turno del guion en que el modelo llama a herramientas: cada llamada es `[nombre, argumentos]`. */
+export function turnoConHerramientas(...llamadas) {
+  return { partes: llamadas.map(([name, args]) => ({ functionCall: { name, args } })) };
+}
+
+/** Turno del guion en que el modelo da su respuesta final: un texto, o una salida que se escribe como JSON. */
+export function turnoFinal(salida) {
+  return { partes: [{ text: typeof salida === "string" ? salida : JSON.stringify(salida) }] };
+}
+
 // --- El flujo dentro de n8n ----------------------------------------------------
 
 const ejecutar = promisify(execFile);
@@ -177,11 +215,14 @@ function jsonDe(salida) {
 }
 
 /**
- * Las dos credenciales que nombra el flujo, para el n8n desechable:
+ * Las tres credenciales que nombra el flujo, para el n8n desechable:
  *   - «Telegram account» apunta a la API de mentira (telegram-de-mentira.mjs),
  *     con una credencial inventada: nada sale hacia Telegram.
  *   - «Supabase Patitas» apunta a la base de pruebas. Su identificador no es el
  *     del archivo: n8n debe enlazarla por su nombre.
+ *   - «Google Gemini(PaLM) Api account» apunta al modelo de mentira
+ *     (modelo-de-mentira.mjs), con una clave inventada: nada sale hacia un
+ *     modelo real. También se enlaza por su nombre.
  */
 function credencialesDePrueba(flujo) {
   const base = new URL(process.env.DATABASE_URL);
@@ -205,6 +246,12 @@ function credencialesDePrueba(flujo) {
         ssl: "disable",
       },
     },
+    {
+      id: "credencialDePrueba02",
+      name: "Google Gemini(PaLM) Api account",
+      type: "googlePalmApi",
+      data: { host: "http://127.0.0.1:8082", apiKey: "CLAVE-DE-PRUEBA" },
+    },
   ];
 }
 
@@ -218,22 +265,31 @@ function credencialesDePrueba(flujo) {
  *   3. Cada mensaje entra por ese webhook y la respuesta sale por el nodo de
  *      Telegram hacia la API de mentira, que la anota.
  *
- * La base es la de pruebas. No se usa el bot real ni se envía nada a Telegram.
+ * La base es la de pruebas. No se usa el bot real ni se envía nada a Telegram,
+ * y el modelo de lenguaje es uno de mentira que responde lo que dice la prueba.
  *
- * @param {{ actualizacion: object, firmado?: boolean, esperaRespuesta?: boolean }[]} mensajes
+ * @param {{ actualizacion: object, firmado?: boolean, esperaRespuesta?: boolean, envios?: number, modelo?: object[] }[]} mensajes
  *   `firmado: false` entrega el mensaje sin el secreto de Telegram;
- *   `esperaRespuesta: false` indica que el flujo no debe responder.
- * @returns {Promise<{ importado: object, webhook: object, entregas: { estado: number, enviados: object[] }[] }>}
+ *   `esperaRespuesta: false` indica que el flujo no debe responder; `envios`,
+ *   cuántos mensajes debe enviar (la respuesta y los avisos al personal);
+ *   `modelo`, lo que responde el modelo de mentira, turno por turno.
+ * @param {{ chatsBloqueados?: number[], verBitacora?: boolean }} [opciones]
+ *   `chatsBloqueados` son los chats que rechazan los mensajes, como cuando
+ *   alguien bloquea al bot; `verBitacora` ejecuta al final el flujo de la bitácora.
+ * @returns {Promise<{ importado: object, webhook: object, entregas: object[], bitacora?: object[] }>}
  *   `importado` es el flujo como lo guardó n8n; `webhook`, lo que el disparador
- *   registró en Telegram; cada entrega trae el código HTTP con que n8n recibió
- *   el mensaje y los mensajes que el flujo envió como respuesta.
+ *   registró en Telegram. Cada entrega trae el código HTTP con que n8n recibió
+ *   el mensaje (`estado`) y los mensajes que el flujo envió (`enviados`); solo
+ *   si ocurrió, trae también los que un chat bloqueado rechazó (`rechazados`)
+ *   y lo que el flujo le pidió al modelo (`modelo`). `bitacora` son las filas
+ *   que entregó el flujo de la bitácora.
  */
-export async function conversarEnN8n(mensajes) {
+export async function conversarEnN8n(mensajes, { chatsBloqueados = [], verBitacora = false } = {}) {
   const { flujo } = leerFlujo();
   const carpeta = await mkdtemp(join(tmpdir(), "clinica-pruebas-n8n-"));
   try {
     await writeFile(join(carpeta, "credenciales.json"), JSON.stringify(credencialesDePrueba(flujo)));
-    await writeFile(join(carpeta, "mensajes.json"), JSON.stringify(mensajes));
+    await writeFile(join(carpeta, "conversacion.json"), JSON.stringify({ mensajes, chatsBloqueados }));
     const guion = [
       "set -e",
       "n8n import:credentials --input=/prueba/credenciales.json >&2",
@@ -244,7 +300,16 @@ export async function conversarEnN8n(mensajes) {
       // «list:workflow» escribe «identificador|nombre».
       'n8n publish:workflow --id="$(n8n list:workflow 2>/dev/null | grep -E "^[A-Za-z0-9]{16}\\|" | cut -d"|" -f1)" >&2',
       `echo "${MARCA}"`,
-      "node /pruebas/telegram-de-mentira.mjs /prueba/mensajes.json",
+      "node /pruebas/telegram-de-mentira.mjs /prueba/conversacion.json",
+      `echo "${MARCA}"`,
+      // El flujo de la bitácora se importa y se ejecuta al final, con n8n ya
+      // detenido: «n8n execute» corre un flujo de disparador manual y escribe el resultado.
+      ...(verBitacora
+        ? [
+            "n8n import:workflow --input=/flujos/bitacora.json >&2",
+            'n8n execute --rawOutput --id="$(n8n list:workflow 2>/dev/null | grep "Bitácora del agente" | cut -d"|" -f1)" 2>/dev/null || true',
+          ]
+        : []),
     ].join("\n");
     const { stdout } = await ejecutar(
       "docker",
@@ -267,10 +332,16 @@ export async function conversarEnN8n(mensajes) {
       ],
       { maxBuffer: 64 * 1024 * 1024, timeout: 420_000 },
     );
-    const [, exportado, conversacion] = stdout.split(`${MARCA}\n`);
+    const [, exportado, conversacion, ejecucion] = stdout.split(`${MARCA}\n`);
     const { webhook, entregas, registro } = jsonDe(conversacion);
     if (!webhook) throw new Error(`El Telegram Trigger no registró su webhook. Últimas líneas de n8n:\n${registro}`);
-    return { importado: jsonDe(exportado).find((candidato) => candidato.name === flujo.name), webhook, entregas };
+    const resultado = { importado: jsonDe(exportado).find((candidato) => candidato.name === flujo.name), webhook, entregas };
+    if (verBitacora) {
+      // Lo que entregó el nodo de la consulta: una fila por elemento.
+      const [corrida] = jsonDe(ejecucion).data.resultData.runData["Últimas decisiones"] ?? [];
+      resultado.bitacora = (corrida?.data?.main?.[0] ?? []).map((elemento) => elemento.json);
+    }
+    return resultado;
   } finally {
     await rm(carpeta, { recursive: true, force: true });
   }

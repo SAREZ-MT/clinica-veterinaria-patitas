@@ -1,0 +1,64 @@
+{
+  "title": "Salida del agente de la Clínica Veterinaria Patitas",
+  "description": "El agente devuelve siempre este objeto y nada más. El flujo lo valida en código: una salida que no cumple no se muestra y la solicitud se escala.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "intencion",
+    "prioridad",
+    "es_urgencia",
+    "escalar",
+    "motivo_escalamiento",
+    "confianza",
+    "datos",
+    "respuesta_usuario"
+  ],
+  "properties": {
+    "intencion": {
+      "description": "Qué pide el mensaje.",
+      "type": "string",
+      "enum": ["agendar_cita", "cancelar_cita", "pregunta_frecuente", "vacunas", "urgencia", "otro"]
+    },
+    "prioridad": {
+      "type": "string",
+      "enum": ["alta", "media", "baja"]
+    },
+    "es_urgencia": {
+      "description": "Verdadero si la mascota puede estar en peligro.",
+      "type": "boolean"
+    },
+    "escalar": {
+      "description": "Verdadero si debe atender una persona de la clínica.",
+      "type": "boolean"
+    },
+    "motivo_escalamiento": {
+      "description": "Por qué se escala, en una frase. Vacío (null) si no se escala.",
+      "type": ["string", "null"],
+      "maxLength": 300
+    },
+    "confianza": {
+      "description": "Qué tan seguro está el agente de haber entendido el mensaje, de 0 a 1.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "datos": {
+      "description": "Datos de la cita que menciona el mensaje. Cada uno queda vacío (null) si el mensaje no lo trae.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mascota", "fecha", "hora", "motivo"],
+      "properties": {
+        "mascota": { "type": ["string", "null"], "maxLength": 100 },
+        "fecha": { "description": "AAAA-MM-DD", "type": ["string", "null"], "maxLength": 10 },
+        "hora": { "description": "HH:MM", "type": ["string", "null"], "maxLength": 5 },
+        "motivo": { "type": ["string", "null"], "maxLength": 200 }
+      }
+    },
+    "respuesta_usuario": {
+      "description": "El texto que se le envía a quien escribió, sin formato.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    }
+  }
+}

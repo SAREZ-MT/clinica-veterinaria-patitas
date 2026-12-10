@@ -10,7 +10,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { comoArchivo, construir } from "../construir.js";
-import { abrirBase, actualizacion, conversarEnN8n, domingoFuturo, leerFlujo, lunesLibres, nodo, prepararYLimpiar } from "./apoyo.js";
+import {
+  abrirBase, actualizacion, conversarEnN8n, domingoFuturo, leerFlujo, lunesLibres, nodo, prepararYLimpiar,
+  salidaDelAgente, turnoConHerramientas, turnoFinal,
+} from "./apoyo.js";
 
 // Chats de la conversación. Natalia Vargas es dueña de Tom (M-012); Sebastián
 // Rojas, de Mía (M-013); Juliana Ospina, de Zeus (M-014).
@@ -28,13 +31,35 @@ const FORMAS_DEL_DOCUMENTO = [
   { paso: "documentoConEtiqueta", forma: "con su etiqueta", texto: "CC 90000017", chat: 900000017, documento: "90000017", dueno: "17", nombre: "Nicolás Salazar", mascota: "Oliver", id_mascota: "M-017" },
   { paso: "documentoEnUnaFrase", forma: "dentro de una frase corta", texto: "Mi cédula es 90000018", chat: 900000018, documento: "90000018", dueno: "18", nombre: "Mariana Quintero", mascota: "Rocco", id_mascota: "M-018" },
 ];
-// Mensajes con números que no son un documento: el comando de la cita y dos textos para el personal.
+// Mensajes con números que no son un documento: el comando de la cita y dos textos libres.
 const CITA_CON_NUMEROS = "/cita Luna 2026-12-21 10:00 Control";
-const TEXTOS_CON_NUMEROS = { telefonoEnUnaFrase: "Llamar al 3001234567", cantidadesEnUnaFrase: "Tengo 2 perros y 15000 pesos" };
+const SEGUIMIENTO = "Una persona de la clínica le dará seguimiento por este medio.";
+// Desde la fase 5, el texto libre de un dueño lo atiende el agente. En esta
+// conversación no hay nadie registrado como personal: se escala sin avisos.
+const TEXTOS_CON_NUMEROS = {
+  telefonoEnUnaFrase: {
+    texto: "Llamar al 3001234567",
+    // El modelo de mentira pide escalar y responde.
+    modelo: [
+      turnoConHerramientas(["escalar_a_persona", { motivo: "Pide que lo llamen." }]),
+      turnoFinal(salidaDelAgente({ escalar: true, motivo_escalamiento: "Pide que lo llamen.", respuesta_usuario: "Tomamos nota de su solicitud." })),
+    ],
+    respuesta: `Tomamos nota de su solicitud.\n\n${SEGUIMIENTO}`,
+    peticiones: 2,
+  },
+  cantidadesEnUnaFrase: {
+    texto: "Tengo 2 perros y 15000 pesos",
+    // El modelo de mentira falla: la solicitud se conserva y se escala.
+    modelo: [{ estado: 503 }],
+    respuesta: `Recibimos su mensaje. ${SEGUIMIENTO}`,
+    peticiones: 1,
+  },
+};
 
 const FORMATO = "Formato: /cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\nEjemplo: /cita Tom 2027-01-18 10:00 Control general";
 const DISCULPA = "Lo sentimos, no pudimos procesar su mensaje en este momento. Intente de nuevo en unos minutos o comuníquese con la clínica.";
 const TEXTO_RARO = "¿Atienden <b>festivos</b> & domingos? x'); delete from solicitudes; -- $1, $2";
+const RESPUESTA_AL_TEXTO_RARO = "Los domingos no hay atención: <b>atendemos</b> de lunes a sábado & de 8:00 a 18:00.";
 // PostgreSQL no admite el carácter nulo en un texto: con él, guardar la solicitud falla.
 const TEXTO_QUE_LA_BASE_RECHAZA = "¿Siguen ahí?\u0000";
 
@@ -73,10 +98,13 @@ prepararYLimpiar(
       tercerDueno: { actualizacion: actualizacion(JULIANA, "90000014") },
       horarioLleno: { actualizacion: actualizacion(JULIANA, `/cita Zeus ${lunes} 10:00 Revisión`) },
       domingo: { actualizacion: actualizacion(NATALIA, `/cita Tom ${domingo} 10:00 Control general`) },
-      otroTexto: { actualizacion: actualizacion(NATALIA, TEXTO_RARO) },
+      otroTexto: {
+        actualizacion: actualizacion(NATALIA, TEXTO_RARO),
+        modelo: [turnoFinal(salidaDelAgente({ intencion: "pregunta_frecuente", prioridad: "baja", respuesta_usuario: RESPUESTA_AL_TEXTO_RARO }))],
+      },
       ...Object.fromEntries(FORMAS_DEL_DOCUMENTO.map(({ paso: nombre, chat, texto }) => [nombre, { actualizacion: actualizacion(chat, texto) }])),
       citaConNumeros: { actualizacion: actualizacion(NATALIA, CITA_CON_NUMEROS) },
-      ...Object.fromEntries(Object.entries(TEXTOS_CON_NUMEROS).map(([nombre, texto]) => [nombre, { actualizacion: actualizacion(NATALIA, texto) }])),
+      ...Object.fromEntries(Object.entries(TEXTOS_CON_NUMEROS).map(([nombre, { texto, modelo }]) => [nombre, { actualizacion: actualizacion(NATALIA, texto), modelo }])),
       sticker: { actualizacion: actualizacion(NATALIA, { sticker: { file_id: "abc" } }) },
       falloDeLaBase: { actualizacion: actualizacion(NATALIA, TEXTO_QUE_LA_BASE_RECHAZA) },
       grupo: { actualizacion: actualizacion(GRUPO, "/ayuda", "supergroup"), esperaRespuesta: false },
@@ -99,6 +127,10 @@ const respondido = (texto, chat = NATALIA) => ({
   enviados: [{ chat_id: chat, text: texto, parse_mode: "HTML", disable_web_page_preview: true }],
 });
 const textoDe = (entrega) => entrega.enviados[0].text;
+/** La entrega sin lo que el flujo le pidió al modelo, para compararla con «respondido». */
+const sinModelo = ({ modelo, ...entrega }) => entrega;
+/** El texto que el flujo le pasó al modelo en su primera petición. */
+const loQueLeyoElModelo = (entrega) => entrega.modelo.peticiones[0].cuerpo.contents[0].parts[0].text;
 
 /** La solicitud que quedó guardada con el radicado que trae una respuesta. */
 async function solicitudDe(entrega) {
@@ -123,10 +155,16 @@ describe("n8n 2.4.6 importa y activa el archivo del repositorio", () => {
 
   test("enlaza la credencial de Postgres por su nombre, aunque el identificador del archivo no exista", () => {
     const credenciales = importado.nodes.filter((candidato) => candidato.credentials?.postgres).map((candidato) => candidato.credentials.postgres);
-    assert.equal(credenciales.length, 3);
+    // Los tres nodos de la fase 4, los dos de la fase 5 y las cinco herramientas del agente.
+    assert.equal(credenciales.length, 10);
     for (const credencial of credenciales) {
       assert.deepEqual(credencial, { id: "credencialDePrueba01", name: "Supabase Patitas" });
     }
+  });
+
+  test("enlaza la credencial del modelo por su nombre, aunque el identificador del archivo no exista", () => {
+    const credenciales = importado.nodes.filter((candidato) => candidato.credentials?.googlePalmApi).map((candidato) => candidato.credentials.googlePalmApi);
+    assert.deepEqual(credenciales, [{ id: "credencialDePrueba02", name: "Google Gemini(PaLM) Api account" }]);
   });
 
   test("lo que n8n exporta, pasado por construir.js, es de nuevo el archivo del repositorio", () => {
@@ -245,11 +283,15 @@ describe("identidad: el documento escrito con separadores o con su etiqueta", ()
     assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto: CITA_CON_NUMEROS, intencion: "agendar_cita", id_cita: null });
   });
 
-  for (const [nombreDelPaso, texto] of Object.entries(TEXTOS_CON_NUMEROS)) {
-    test(`«${texto}» sigue siendo un texto para el personal y se guarda como se escribió`, async () => {
+  for (const [nombreDelPaso, { texto, respuesta, peticiones }] of Object.entries(TEXTOS_CON_NUMEROS)) {
+    test(`«${texto}» sigue siendo un texto libre: se guarda como se escribió y lo atiende el agente, que lo escala`, async () => {
       const solicitud = await solicitudDe(paso[nombreDelPaso]);
-      assert.deepEqual(paso[nombreDelPaso], respondido("Recibimos su mensaje. El personal de la clínica le responderá por este medio." + pie(solicitud)));
-      assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto, intencion: null, id_cita: null });
+      // Una sola respuesta, aunque se escaló: nadie está registrado como personal y el flujo no falla.
+      assert.deepEqual(sinModelo(paso[nombreDelPaso]), respondido(respuesta + pie(solicitud)));
+      assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto, intencion: "otro", id_cita: null });
+      assert.deepEqual(await base.filas("select escalada from solicitudes where radicado = $1", [solicitud.radicado]), [{ escalada: true }]);
+      assert.equal(paso[nombreDelPaso].modelo.peticiones.length, peticiones);
+      assert.match(loQueLeyoElModelo(paso[nombreDelPaso]), new RegExp(`\n----------\n${texto}\n----------$`));
     });
   }
 });
@@ -358,10 +400,16 @@ describe("solicitudes y citas", () => {
     assert.deepEqual(await base.filas("select 1 from citas where fecha = $1", [domingo]), []);
   });
 
-  test("cualquier otro texto se registra tal cual y se responde con su radicado; no puede cambiar la consulta", async () => {
+  test("cualquier otro texto se registra tal cual y lo responde el agente con su radicado; no puede cambiar la consulta ni dar formato", async () => {
     const solicitud = await solicitudDe(paso.otroTexto);
-    assert.deepEqual(paso.otroTexto, respondido("Recibimos su mensaje. El personal de la clínica le responderá por este medio." + pie(solicitud)));
-    assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto: TEXTO_RARO, intencion: null, id_cita: null });
+    assert.deepEqual(
+      sinModelo(paso.otroTexto),
+      respondido("Los domingos no hay atención: &lt;b&gt;atendemos&lt;/b&gt; de lunes a sábado &amp; de 8:00 a 18:00." + pie(solicitud)),
+    );
+    assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto: TEXTO_RARO, intencion: "pregunta_frecuente", id_cita: null });
+    // El modelo recibió el mensaje como lo escribió el dueño, una sola vez.
+    assert.equal(paso.otroTexto.modelo.peticiones.length, 1);
+    assert.ok(loQueLeyoElModelo(paso.otroTexto).includes(`\n----------\n${TEXTO_RARO}\n----------`));
   });
 });
 

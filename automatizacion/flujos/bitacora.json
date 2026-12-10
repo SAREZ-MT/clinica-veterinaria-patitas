@@ -1,0 +1,59 @@
+{
+  "name": "Clínica Patitas · Bitácora del agente",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5a0f6f0e-9c0b-4a39-8a57-3a7d2f1c9b10",
+      "name": "Ver la bitácora",
+      "notesInFlow": true,
+      "notes": "Se ejecuta a mano, desde el editor de n8n."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select to_char(ahora(b.creado_en), 'YYYY-MM-DD HH24:MI') as fecha,\n       b.radicado,\n       d.nombre as dueno,\n       s.intencion,\n       s.prioridad,\n       s.es_urgencia,\n       s.escalada,\n       s.id_cita,\n       b.herramientas_usadas,\n       b.motivo_escalamiento,\n       b.modelo,\n       (b.salida ->> 'confianza')::numeric as confianza,\n       left(s.texto, 200) as mensaje,\n       left(b.salida ->> 'respuesta_usuario', 200) as respuesta\n  from bitacora_agente b\n  join solicitudes s on s.radicado = b.radicado\n  left join duenos d on d.id = s.dueno_id\n order by b.id desc\n limit 20",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "id": "c2b1d7a4-0f5e-4b86-9d43-6e8a1f2b7c21",
+      "name": "Últimas decisiones",
+      "notesInFlow": true,
+      "notes": "Las 20 decisiones más recientes, con su solicitud. Del dueño solo sale el nombre.",
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Ver la bitácora": {
+      "main": [
+        [
+          {
+            "node": "Últimas decisiones",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
