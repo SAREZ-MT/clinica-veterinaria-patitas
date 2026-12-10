@@ -137,7 +137,7 @@ Para pedir una cita envíe:
 /cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>
 Ejemplo: /cita Tom 2027-01-18 10:00 Control general
 
-La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.
+La mascota se escribe con su nombre o su identificador. También puede escribir su consulta con sus palabras: la atiende el asistente automático de la clínica, que la pasa a una persona cuando hace falta. Ante una urgencia, llame a la clínica o acuda de inmediato.
 
 Sus mascotas registradas: Tom (M-012).
 
@@ -463,7 +463,6 @@ Cada archivo de `codigo/` que es un nodo exporta una función pura, que las prue
 ## Limitaciones conocidas
 
 - **El agente solo atiende a dueños vinculados.** El texto libre de un chat sin vincular recibe la petición del documento, salvo que traiga una palabra de urgencia. Las demás limitaciones del agente están en [agente/README.md](../agente/README.md#limitaciones-conocidas).
-- **El texto de `/ayuda` no nombra al agente.** Sigue diciendo que cualquier otro mensaje «lo responde el personal de la clínica», como en la fase 4.
 - **El agente no pasa por el comando `/cita`.** `/cita` conserva sus respuestas fijas; el agente agenda solo desde el texto libre.
 - **El documento es la única prueba de identidad.** Quien conozca el documento de un dueño que aún no ha vinculado su chat puede vincular el suyo. No hay límite de intentos.
 - **Un documento dentro de una frase más larga se guarda como se escribió.** Solo el mensaje que cumple la [regla del documento](#cuándo-un-mensaje-es-un-documento) se reemplaza por el texto fijo. `90000012 es mi documento`, `Mi cédula es 90000012.` (con punto final) o `Hola, mi cédula es 90000012` quedan en `solicitudes.texto` con el número, y el chat no se vincula: el bot vuelve a pedir el documento.

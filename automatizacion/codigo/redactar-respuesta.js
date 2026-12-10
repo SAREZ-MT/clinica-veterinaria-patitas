@@ -35,7 +35,7 @@ function lineaDeMascotas(mascotas) {
 function ayuda(mascota) {
   return (
     `Para pedir una cita envíe:\n${FORMATO_CITA}\nEjemplo: ${ejemploDeCita(mascota)}\n\n` +
-    "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica."
+    "La mascota se escribe con su nombre o su identificador. También puede escribir su consulta con sus palabras: la atiende el asistente automático de la clínica, que la pasa a una persona cuando hace falta. Ante una urgencia, llame a la clínica o acuda de inmediato."
   );
 }
 

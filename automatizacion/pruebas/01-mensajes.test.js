@@ -169,7 +169,7 @@ describe("redactar la respuesta", () => {
     "Para pedir una cita envíe:\n" +
     "/cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\n" +
     `Ejemplo: /cita ${mascota} 2027-01-18 10:00 Control general\n\n` +
-    "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.";
+    "La mascota se escribe con su nombre o su identificador. También puede escribir su consulta con sus palabras: la atiende el asistente automático de la clínica, que la pasa a una persona cuando hace falta. Ante una urgencia, llame a la clínica o acuda de inmediato.";
   test("a un chat sin vincular se le pide el documento, escriba lo que escriba", () => {
     for (const texto of ["hola", "/cita Rocky 2027-01-18 10:00 Control general"]) {
       assert.deepEqual(redactar(texto, SIN_DUENO), {

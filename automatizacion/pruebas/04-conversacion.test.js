@@ -219,7 +219,7 @@ describe("identidad: el chat se vincula con el documento", () => {
         "Hola, Natalia Vargas. Este chat quedó vinculado a su registro en la clínica.\n\n" +
           "Para pedir una cita envíe:\n/cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\n" +
           "Ejemplo: /cita Tom 2027-01-18 10:00 Control general\n\n" +
-          "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.\n\n" +
+          "La mascota se escribe con su nombre o su identificador. También puede escribir su consulta con sus palabras: la atiende el asistente automático de la clínica, que la pasa a una persona cuando hace falta. Ante una urgencia, llame a la clínica o acuda de inmediato.\n\n" +
           "Sus mascotas registradas: Tom (M-012)." + pie(solicitud),
       ),
     );
@@ -260,7 +260,7 @@ describe("identidad: el documento escrito con separadores o con su etiqueta", ()
           `Hola, ${nombre}. Este chat quedó vinculado a su registro en la clínica.\n\n` +
             "Para pedir una cita envíe:\n/cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\n" +
             `Ejemplo: /cita ${mascota} 2027-01-18 10:00 Control general\n\n` +
-            "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.\n\n" +
+            "La mascota se escribe con su nombre o su identificador. También puede escribir su consulta con sus palabras: la atiende el asistente automático de la clínica, que la pasa a una persona cuando hace falta. Ante una urgencia, llame a la clínica o acuda de inmediato.\n\n" +
             `Sus mascotas registradas: ${mascota} (${id_mascota}).` + pie(solicitud),
           chat,
         ),
@@ -304,7 +304,7 @@ describe("solicitudes y citas", () => {
       respondido(
         "Para pedir una cita envíe:\n/cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\n" +
           "Ejemplo: /cita Tom 2027-01-18 10:00 Control general\n\n" +
-          "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.\n\n" +
+          "La mascota se escribe con su nombre o su identificador. También puede escribir su consulta con sus palabras: la atiende el asistente automático de la clínica, que la pasa a una persona cuando hace falta. Ante una urgencia, llame a la clínica o acuda de inmediato.\n\n" +
           "Sus mascotas registradas: Tom (M-012)." + pie(solicitud),
       ),
     );
