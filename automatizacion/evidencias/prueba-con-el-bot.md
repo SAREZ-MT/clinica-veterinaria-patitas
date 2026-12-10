@@ -50,6 +50,18 @@ Para repetir la prueba desde el primer contacto hay que desvincular el chat. Lo 
 - Esta prueba no leyó la base: que cada radicado y la cita existan se deduce de las respuestas, que salen de lo que devuelve la base al guardar. La consulta directa queda para la prueba de punta a punta de la fase 8.
 - Los demás rechazos de la base, el fallo inesperado y los mensajes que no son texto están cubiertos por las pruebas automáticas ([README](../README.md#pruebas)), no por esta conversación.
 
+## El túnel
+
+Los tres comandos de `scripts/tunel.sh` se ejecutaron con el túnel real:
+
+| Comando | Resultado |
+|---|---|
+| `iniciar` | Abrió el túnel, guardó la dirección pública y reinició n8n con ella. Desde fuera, `/healthz` respondió 200 |
+| `estado` | «Túnel activo», con la misma dirección |
+| `apagar` | Borró el contenedor del túnel y reinició n8n: «Túnel cerrado. n8n vuelve a ser solo local: http://localhost:5678/» |
+
+Después de `apagar`, la dirección pública dejó de responder (error 530 de Cloudflare), n8n respondió en su dirección local y no quedó ningún flujo publicado. El flujo se despublicó antes de cerrar el túnel.
+
 ## Incidencias
 
 - El primer intento de abrir el túnel falló: Cloudflare respondió con un error 429 (demasiadas solicitudes). El segundo intento, una hora después, funcionó. Desde entonces `scripts/tunel.sh iniciar` muestra ese motivo.
