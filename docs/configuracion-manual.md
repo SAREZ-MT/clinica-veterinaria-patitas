@@ -13,7 +13,8 @@ Estos pasos necesitan cuentas personales, así que solo puede hacerlos el autor.
 | 3 | [Supabase](#supabase): crear el proyecto y copiar la conexión | Fase 2 |
 | 4 | [Bot de Telegram](#bot-de-telegram): crear el bot y guardar el token en `.env` y en n8n | Fase 4 |
 | 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje): guardarla en n8n | Fase 5 |
-| — | [Túnel](#túnel) y [Claude Desktop](#claude-desktop): no requieren nada todavía | Fases 3 y 4 |
+| 6 | [Claude Desktop](#claude-desktop): registrar el servidor MCP | Fase 3 |
+| — | [Túnel](#túnel): no requiere nada todavía | Fase 4 |
 
 ## GitHub
 
@@ -133,7 +134,29 @@ Si la dirección cambiante llega a ser un problema el día de la demostración, 
 
 ## Claude Desktop
 
-Ya está instalado. En la fase 3 se agrega el servidor MCP al archivo de configuración, con rutas absolutas. Por ahora no requiere nada.
+El servidor MCP de la clínica se registra en el archivo de configuración de Claude Desktop, con rutas absolutas.
+
+1. Instalar las dependencias del servidor, una sola vez:
+
+   ```bash
+   cd mcp && npm install
+   ```
+
+2. Imprimir el bloque con las rutas de este equipo:
+
+   ```bash
+   node configuracion-claude.js
+   ```
+
+3. En Claude Desktop, abrir **Configuración**, **Desarrollador**, **Editar configuración**.
+4. Pegar el bloque en ese archivo. Si ya tiene una sección `mcpServers`, agregar dentro de ella solo la entrada `clinica-patitas`.
+5. Cerrar Claude Desktop por completo y abrirlo de nuevo.
+
+El bloque no lleva ninguna clave: le indica a Node que lea `DATABASE_URL` del archivo `.env`.
+
+Comprobar: al preguntar «¿Qué mascotas tienen vacunas vencidas este mes?», Claude Desktop usa la herramienta `vacunas_vencidas` y responde con la lista.
+
+Las herramientas, las frases de prueba y el MCP Inspector están en [mcp/README.md](../mcp/README.md).
 
 ## Lista de chequeo
 
@@ -143,3 +166,4 @@ Ya está instalado. En la fase 3 se agrega el servidor MCP al archivo de configu
 - [ ] El bot de Telegram existe y su token está en `.env` y en la credencial **Telegram API** de n8n.
 - [ ] El autor le envió un mensaje al bot.
 - [ ] n8n tiene la credencial del modelo de lenguaje (Groq o Google Gemini).
+- [ ] Claude Desktop muestra el servidor `clinica-patitas` y responde la pregunta de las vacunas vencidas.

@@ -11,7 +11,7 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 | 0 | Configuración del repositorio y del entorno | — | Hecha |
 | 1 | Diseño: arquitectura, modelo de datos, herramientas MCP | Avance 1 | Hecha |
 | 2 | Base de datos y datos de prueba | Avance 2 | Hecha |
-| 3 | Servidor MCP | Avance 2 | Pendiente |
+| 3 | Servidor MCP | Avance 2 | Construido y probado en local; falta registrarlo en Claude Desktop |
 | 4 | Automatización: canal de Telegram en n8n | Avance 2 | Pendiente |
 | 5 | Agente de IA | Avance 2 | Pendiente |
 | 6 | Recordatorios e indicadores | Entrega final | Pendiente |
@@ -89,7 +89,7 @@ El diseño completo, con el modelo de datos y las herramientas MCP, está en [do
 
 ## Cómo instalar y ejecutar
 
-Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n.
+Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la base de datos y el servidor MCP.
 
 **Requisitos:** Docker Desktop, Git y Node.js 20 o superior. Las cuentas externas (Telegram, Supabase y el modelo de lenguaje) se crean siguiendo [docs/configuracion-manual.md](docs/configuracion-manual.md).
 
@@ -109,6 +109,15 @@ Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n.
    ```
 
    El script publica n8n con una dirección HTTPS temporal y la configura como dirección de los webhooks. Para cerrarlo: `scripts/tunel.sh apagar`.
+5. Cargar la base de datos en Supabase, una sola vez, con los comandos de [datos/README.md](datos/README.md#cargar-en-supabase).
+6. Instalar el servidor MCP y registrarlo en Claude Desktop:
+
+   ```bash
+   cd mcp && npm install
+   node configuracion-claude.js
+   ```
+
+   El segundo comando imprime el bloque que se pega en la configuración de Claude Desktop. El detalle está en [mcp/README.md](mcp/README.md#registrar-en-claude-desktop).
 
 ## Estructura del repositorio
 
@@ -132,3 +141,4 @@ El enunciado permite usar IA con dos condiciones: registrar el uso aquí y poder
 | 2026-12-09 | Claude Code | Estructura del repositorio, `docker-compose.yml` y `scripts/tunel.sh` | Pendiente |
 | 2026-12-09 | Claude Code | Borrador del documento de diseño, del plan de trabajo y de la guía de configuración | Pendiente |
 | 2026-12-09 | Claude Code | Esquema de la base de datos, datos de prueba ficticios, pruebas automáticas y documentación de `datos/` | Pendiente |
+| 2026-12-09 | Claude Code | Servidor MCP con sus siete herramientas, pruebas automáticas, evidencia con el MCP Inspector y documentación de `mcp/` | Pendiente |

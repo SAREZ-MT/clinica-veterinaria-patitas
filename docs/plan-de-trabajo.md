@@ -92,11 +92,11 @@ Los cuatro primeros puntos se comprueban con `bash datos/pruebas/ejecutar.sh`, s
 
 Hecho cuando:
 
-- [ ] Las siete herramientas responden bien en el MCP Inspector.
-- [ ] Cada herramienta devuelve un mensaje claro ante una entrada inválida.
+- [x] Las siete herramientas responden bien en el MCP Inspector. Comprobado en su modo de línea de comandos, contra la base local: [evidencia](../mcp/evidencias/inspector-cli.md).
+- [x] Cada herramienta devuelve un mensaje claro ante una entrada inválida.
 - [ ] Claude Desktop responde «¿qué mascotas tienen vacunas vencidas este mes?».
 - [ ] Agendar y cancelar una cita desde Claude Desktop cambia los datos en Supabase.
-- [ ] Ninguna respuesta muestra la dirección ni el teléfono completo de un dueño.
+- [x] Ninguna respuesta muestra la dirección ni el teléfono completo de un dueño.
 
 ### Fase 4 · Canal de Telegram en n8n
 

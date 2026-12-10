@@ -316,7 +316,7 @@ Siete herramientas: cinco de consulta y dos que modifican datos. El enunciado ex
 
 | Herramienta | Tipo | Parámetros | Devuelve | Errores controlados |
 |---|---|---|---|---|
-| `buscar_mascota` | Consulta | `termino`: nombre de la mascota o documento del dueño | Ficha de la mascota y nombre del dueño, con el teléfono enmascarado | Sin coincidencias |
+| `buscar_mascota` | Consulta | `termino`: nombre de la mascota, o parte de él, o documento del dueño | Ficha de la mascota, nombre del dueño con el teléfono enmascarado y citas programadas | Término de menos de 2 caracteres |
 | `disponibilidad` | Consulta | `fecha` (AAAA-MM-DD) | Horarios libres del día; si la fecha es hoy, solo los que todavía no han pasado | Fecha pasada, domingo o formato inválido |
 | `agendar_cita` | Modifica | `mascota`, `fecha`, `hora` (HH:MM), `motivo` | Identificador de la cita y veterinario asignado | Mascota inexistente, fecha u hora que ya pasó, domingo, fuera de horario, mascota que ya tiene cita en ese horario u horario ocupado |
 | `cancelar_cita` | Modifica | `id_cita` | Confirmación y horario liberado | Cita inexistente, ya cancelada, ya atendida o con inasistencia |
@@ -326,6 +326,10 @@ Siete herramientas: cinco de consulta y dos que modifican datos. El enunciado ex
 
 `vacunas_vencidas` se agrega a las seis sugeridas porque el cuarto criterio de aceptación pregunta «¿qué mascotas tienen vacunas vencidas este mes?».
 
+El parámetro `mascota` admite el identificador (`M-001`) o el nombre exacto. Un nombre que comparten varias mascotas es un error que lista las candidatas.
+
+Una búsqueda o una lista sin resultados no es un error: la respuesta lo dice con claridad. La ficha de `buscar_mascota` incluye las citas programadas para que el personal conozca el identificador que pide `cancelar_cita`.
+
 Reglas comunes a todas:
 
 - Nombre y descripción en español, para que Claude elija bien la herramienta.
@@ -333,7 +337,8 @@ Reglas comunes a todas:
 - Los errores se devuelven como un mensaje claro; el servidor no se cae.
 - Nunca se devuelve la dirección del dueño; el teléfono sale enmascarado.
 - La conexión a la base se lee de una variable de entorno.
-- La configuración de Claude Desktop usa rutas absolutas.
+- La configuración de Claude Desktop usa rutas absolutas y no lleva ninguna clave.
+- El servidor está construido y documentado en [mcp/README.md](../mcp/README.md).
 
 ## 8. Agente de IA
 
