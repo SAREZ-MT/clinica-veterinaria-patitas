@@ -124,7 +124,7 @@ Hecho cuando:
 - [ ] Una cita pedida por Telegram queda registrada.
 - [ ] Pedir el mismo horario cuando ya no hay veterinario libre es rechazado con un mensaje claro.
 
-Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas automáticas: 84 del flujo, entre ellas una conversación completa dentro de n8n 2.4.6 con una API de Telegram de mentira, y 9 del túnel. Los cinco ítems siguen abiertos porque falta la evidencia con el túnel abierto y el bot real. De los cinco puntos de la tabla, cuatro están corregidos; publicar solo los webhooks se evaluó y no se implementó ([scripts/README.md](../scripts/README.md)).
+Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas automáticas: 100 del flujo, entre ellas una conversación completa dentro de n8n 2.4.6 con una API de Telegram de mentira, y 14 del túnel. Los cinco ítems siguen abiertos porque falta la evidencia con el túnel abierto y el bot real. De los cinco puntos de la tabla, cuatro están corregidos; publicar solo los webhooks se evaluó y no se implementó ([scripts/README.md](../scripts/README.md)).
 
 ### Fase 5 · Agente de IA
 
