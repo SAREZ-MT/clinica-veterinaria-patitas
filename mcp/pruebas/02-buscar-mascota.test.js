@@ -1,0 +1,80 @@
+// buscar_mascota: ficha de la mascota y nombre de su dueño, por nombre o por documento.
+
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { abrirBase, abrirServidor, elementos } from "./apoyo.js";
+
+let base;
+let servidor;
+let duenoDeLuna;
+
+before(async () => {
+  base = abrirBase();
+  servidor = await abrirServidor();
+  [duenoDeLuna] = await base.filas(
+    `select d.nombre, d.documento, d.telefono, d.direccion
+       from duenos d join mascotas m on m.dueno_id = d.id
+      where m.id_mascota = 'M-001'`,
+  );
+});
+
+after(async () => {
+  await servidor?.cerrar();
+  await base?.cerrar();
+});
+
+/** La línea de la respuesta que corresponde a Luna, la mascota M-001 del enunciado. */
+async function fichaDeLuna(termino) {
+  const respuesta = await servidor.llamar("buscar_mascota", { termino });
+  assert.equal(respuesta.esError, false, respuesta.texto);
+  const ficha = elementos(respuesta.texto).find((linea) => linea.includes("M-001"));
+  assert.ok(ficha, `la respuesta no trae a M-001:\n${respuesta.texto}`);
+  return { ficha, texto: respuesta.texto };
+}
+
+test("por nombre devuelve la ficha de la mascota y el nombre de su dueño", async () => {
+  const { ficha } = await fichaDeLuna("Luna");
+
+  for (const dato of ["Luna", "perro", "Criollo", "2025-08-10", duenoDeLuna.nombre]) {
+    assert.ok(ficha.includes(dato), `falta «${dato}» en: ${ficha}`);
+  }
+});
+
+test("acepta parte del nombre y no distingue mayúsculas", async () => {
+  await fichaDeLuna("lUn");
+});
+
+test("por documento del dueño devuelve sus mascotas sin repetir el documento", async () => {
+  const { texto } = await fichaDeLuna(duenoDeLuna.documento);
+
+  assert.ok(!texto.includes(duenoDeLuna.documento), "la respuesta no debe mostrar el documento");
+});
+
+test("el teléfono sale con sus cuatro últimos dígitos y la dirección no sale", async () => {
+  const { ficha, texto } = await fichaDeLuna("Luna");
+
+  assert.ok(ficha.includes(`termina en ${duenoDeLuna.telefono.slice(-4)}`), ficha);
+  assert.ok(!texto.includes(duenoDeLuna.telefono), "la respuesta no debe mostrar el teléfono completo");
+  assert.ok(!texto.includes(duenoDeLuna.direccion), "la respuesta no debe mostrar la dirección");
+});
+
+test("sin coincidencias lo dice con claridad y no lo marca como error", async () => {
+  const respuesta = await servidor.llamar("buscar_mascota", { termino: "Zzzyx" });
+
+  assert.equal(respuesta.esError, false);
+  assert.match(respuesta.texto, /No se encontró ninguna mascota/);
+});
+
+test("los comodines de búsqueda se toman como texto y no traen todas las mascotas", async () => {
+  const respuesta = await servidor.llamar("buscar_mascota", { termino: "%%" });
+
+  assert.match(respuesta.texto, /No se encontró ninguna mascota/);
+  assert.equal(elementos(respuesta.texto).length, 0);
+});
+
+test("rechaza un término de un solo carácter", async () => {
+  const respuesta = await servidor.llamar("buscar_mascota", { termino: "a" });
+
+  assert.equal(respuesta.esError, true);
+  assert.match(respuesta.texto, /al menos 2 caracteres/);
+});
