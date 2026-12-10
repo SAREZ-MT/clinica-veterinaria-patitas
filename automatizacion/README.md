@@ -264,6 +264,8 @@ Lo que conviene saber:
 
 ## Probar con el bot
 
+La prueba hecha con el bot real, con sus capturas, está en [evidencias/prueba-con-el-bot.md](evidencias/prueba-con-el-bot.md).
+
 Con el flujo publicado y el túnel abierto. Los documentos de prueba son `90000001` a `90000030`; los que van de `90000006` a `90000011` tienen dos mascotas.
 
 - [ ] `/start` desde un chat sin vincular: pide el documento y da un radicado.
@@ -353,6 +355,7 @@ automatizacion/
 │   └── agendar-cita.sql
 ├── construir.js                 Copia codigo/ y consultas/ dentro del flujo
 ├── pruebas/                     Pruebas y su ejecutor (ejecutar.sh)
+├── evidencias/                  Prueba con el bot real y sus capturas
 └── package.json
 ```
 

@@ -119,12 +119,12 @@ Antes de abrir el túnel por primera vez se corrigen los puntos que dejó la rev
 Hecho cuando:
 
 - [ ] Los cinco puntos de la tabla anterior están corregidos y probados con el túnel abierto.
-- [ ] Un mensaje al bot crea una solicitud con radicado y el dueño recibe la confirmación.
-- [ ] Un dato inválido recibe un mensaje claro y el flujo no falla.
-- [ ] Una cita pedida por Telegram queda registrada.
-- [ ] Pedir el mismo horario cuando ya no hay veterinario libre es rechazado con un mensaje claro.
+- [x] Un mensaje al bot crea una solicitud con radicado y el dueño recibe la confirmación.
+- [x] Un dato inválido recibe un mensaje claro y el flujo no falla.
+- [x] Una cita pedida por Telegram queda registrada.
+- [x] Pedir el mismo horario cuando ya no hay veterinario libre es rechazado con un mensaje claro.
 
-Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas automáticas: 100 del flujo, entre ellas una conversación completa dentro de n8n 2.4.6 con una API de Telegram de mentira, y 14 del túnel. Los cinco ítems siguen abiertos porque falta la evidencia con el túnel abierto y el bot real. De los cinco puntos de la tabla, cuatro están corregidos; publicar solo los webhooks se evaluó y no se implementó ([scripts/README.md](../scripts/README.md)).
+Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas automáticas: 100 del flujo, entre ellas una conversación completa dentro de n8n 2.4.6 con una API de Telegram de mentira, y 14 del túnel. El 10 de diciembre de 2026 el flujo se probó con el bot real y el túnel abierto: siete mensajes, siete respuestas y siete ejecuciones exitosas ([evidencia](../automatizacion/evidencias/prueba-con-el-bot.md)). El primer ítem sigue abierto hasta probar `estado` y `apagar` con el túnel abierto. De los cinco puntos de la tabla, cuatro están corregidos; publicar solo los webhooks se evaluó y no se implementó ([scripts/README.md](../scripts/README.md)).
 
 ### Fase 5 · Agente de IA
 
