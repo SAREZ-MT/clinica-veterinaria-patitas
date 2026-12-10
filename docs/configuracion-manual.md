@@ -15,6 +15,7 @@ Estos pasos necesitan cuentas personales, así que solo puede hacerlos el autor.
 | 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje): guardarla en n8n | Fase 5 |
 | 6 | [Claude Desktop](#claude-desktop): registrar el servidor MCP | Fase 3 |
 | 7 | [Credencial de Postgres en n8n](#credencial-de-postgres-en-n8n): crear `Supabase Patitas` | Fase 4 |
+| 8 | [Base de datos de la fase 5](#base-de-datos-de-la-fase-5): aplicar la migración y registrar al personal | Fase 5 |
 | — | [Túnel](#túnel): se abre solo para probar el bot | Fase 4 |
 
 ## GitHub
@@ -100,17 +101,17 @@ Comprobar: al guardar la credencial, n8n debe indicar que la conexión fue exito
 
 La clave se guarda como credencial cifrada dentro de n8n, que es quien llama al modelo. No va en `.env`.
 
-El n8n del curso ya tiene una credencial de Google Gemini. También sirve una clave de Groq. Las dos opciones tienen nivel gratuito; conviene confirmar en la página del proveedor que la clave no quede asociada a un medio de pago. Cuál usa el agente se define en la fase 5.
+El agente usa Google Gemini. El flujo busca la credencial por su nombre, que debe ser exactamente `Google Gemini(PaLM) Api account`: es el nombre que n8n le pone por defecto, y el n8n del curso ya la tiene. Una clave de Groq sirve como segundo proveedor de respaldo, pero el flujo no la usa. Las dos opciones tienen nivel gratuito; conviene confirmar en la página del proveedor que la clave no quede asociada a un medio de pago.
 
 | Opción | Dónde se crea la clave | Credencial en n8n |
 |---|---|---|
-| Google Gemini | <https://aistudio.google.com>, opción para obtener una clave de API | Google Gemini |
-| Groq | <https://console.groq.com>, sección de claves de API | Groq |
+| Google Gemini | <https://aistudio.google.com>, opción para obtener una clave de API | Google Gemini(PaLM) Api, con el nombre `Google Gemini(PaLM) Api account` |
+| Groq (respaldo, opcional) | <https://console.groq.com>, sección de claves de API | Groq |
 
 Pasos:
 
-1. Crear la clave en el proveedor elegido.
-2. En n8n (<http://localhost:5678>), en la pestaña **Credentials**, crear una credencial, buscar el nombre de la tabla (**Groq** o **Google Gemini**) y pegar la clave en *API Key*.
+1. Crear la clave en Google AI Studio.
+2. En n8n (<http://localhost:5678>), en la pestaña **Credentials**, crear una credencial, buscar **Google Gemini(PaLM) Api** y pegar la clave en *API Key*. No cambiar el nombre que n8n propone.
 3. Guardar.
 
 Comprobar: n8n debe indicar que la conexión fue exitosa.
@@ -139,6 +140,15 @@ Comprobar: al guardar, n8n informa que la conexión funcionó.
 **Ignore SSL Issues** va activado porque Supabase firma su certificado con una autoridad propia y n8n 2.4.6 no tiene dónde cargarla. La conexión sigue cifrada, pero no comprueba la identidad del servidor; queda anotado para la fase de seguridad.
 
 La usan tres nodos del flujo: «Identificar al dueño», «Registrar la solicitud» y «Agendar la cita».
+
+## Base de datos de la fase 5
+
+La fase 5 agrega a la base una tabla y tres funciones. La base de Supabase ya estaba cargada, así que se le aplica una migración, una sola vez. Una base nueva no la necesita.
+
+1. Aplicar la migración con los comandos de [datos/README.md](../datos/README.md#migraciones).
+2. Registrar el chat que recibirá los avisos de las solicitudes escaladas, con la sentencia de [datos/README.md](../datos/README.md#personal-de-la-clínica). El chat debe haberse vinculado antes con el bot.
+
+Comprobar: `select count(*) from personal_clinica;` debe responder 1 o más. Sin nadie registrado, el agente funciona igual, pero nadie recibe los avisos.
 
 ## Túnel
 
@@ -192,6 +202,7 @@ Las herramientas, las frases de prueba y el MCP Inspector están en [mcp/README.
 - [ ] `psql` se conecta a Supabase con `DATABASE_URL`.
 - [ ] El bot de Telegram existe y su token está en `.env` y en la credencial **Telegram API** de n8n.
 - [ ] El autor le envió un mensaje al bot.
-- [ ] n8n tiene la credencial del modelo de lenguaje (Groq o Google Gemini).
+- [ ] n8n tiene la credencial del modelo de lenguaje, con el nombre `Google Gemini(PaLM) Api account`.
 - [ ] n8n tiene la credencial de Postgres `Supabase Patitas` y su prueba de conexión pasa.
+- [ ] La base tiene la migración de la fase 5 y al menos un chat en `personal_clinica`.
 - [ ] Claude Desktop muestra el servidor `clinica-patitas` y responde la pregunta de las vacunas vencidas.

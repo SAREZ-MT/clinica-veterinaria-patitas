@@ -139,7 +139,7 @@ Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas au
 | Esquema de la salida | `agente/esquema-salida.json` |
 | Bitácora de decisiones y resultados sobre los datos de prueba | `agente/` |
 
-Necesita del autor: la clave del modelo guardada en n8n como credencial (Groq o Google Gemini; el n8n del curso ya tiene una de Gemini).
+Necesita del autor: la credencial de Google Gemini en n8n, con el nombre `Google Gemini(PaLM) Api account` (el n8n del curso ya la tiene); aplicar en Supabase la migración `datos/migraciones/fase-5-agente.sql`; registrar su chat como personal de la clínica; y abrir el túnel para la prueba con el bot.
 
 Hecho cuando:
 
@@ -147,6 +147,8 @@ Hecho cuando:
 - [ ] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita.
 - [ ] El agente se niega a diagnosticar y a recomendar medicamentos o dosis.
 - [ ] Cada decisión queda en la bitácora.
+
+Estado: el agente está construido y probado con un modelo de mentira dentro de un n8n desechable. Los cuatro criterios se marcan cuando se comprueben con el bot y el modelo reales.
 
 **Al cerrar la fase 5 se presenta el Avance 2** con una demostración de 7 minutos.
 

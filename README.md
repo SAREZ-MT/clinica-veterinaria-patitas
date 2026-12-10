@@ -13,7 +13,7 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 | 2 | Base de datos y datos de prueba | Avance 2 | Hecha |
 | 3 | Servidor MCP | Avance 2 | Construido, probado y registrado en Claude Desktop; faltan las capturas de uso |
 | 4 | Automatización: canal de Telegram en n8n | Avance 2 | Hecha: probada con el bot real ([evidencia](automatizacion/evidencias/prueba-con-el-bot.md)) |
-| 5 | Agente de IA | Avance 2 | Pendiente |
+| 5 | Agente de IA | Avance 2 | Construido y probado en local; falta la prueba con el modelo real |
 | 6 | Recordatorios e indicadores | Entrega final | Pendiente |
 | 7 | Seguridad | Entrega final | Pendiente |
 | 8 | Integración y pruebas de punta a punta | Entrega final | Pendiente |
@@ -89,9 +89,9 @@ El diseño completo, con el modelo de datos y las herramientas MCP, está en [do
 
 ## Cómo instalar y ejecutar
 
-Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la base de datos, el servidor MCP y el flujo de Telegram.
+Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la base de datos, el servidor MCP y el flujo de Telegram con su agente.
 
-**Requisitos:** Docker Desktop, Git y Node.js 20.6 o superior. Las cuentas externas (Telegram, Supabase y el modelo de lenguaje) se crean siguiendo [docs/configuracion-manual.md](docs/configuracion-manual.md).
+**Requisitos:** Docker Desktop, Git y Node.js 20.10 o superior. Las cuentas externas (Telegram, Supabase y el modelo de lenguaje) se crean siguiendo [docs/configuracion-manual.md](docs/configuracion-manual.md).
 
 1. Clonar el repositorio y entrar a la carpeta.
 2. Crear el archivo `.env` con las variables que indica la [guía de configuración](docs/configuracion-manual.md#variables-de-entorno).
@@ -109,7 +109,7 @@ Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la ba
    ```
 
    El script publica n8n con una dirección HTTPS temporal y la configura como dirección de los webhooks. Para cerrarlo: `scripts/tunel.sh apagar`.
-5. Cargar la base de datos en Supabase, una sola vez, con los comandos de [datos/README.md](datos/README.md#cargar-en-supabase).
+5. Cargar la base de datos en Supabase, una sola vez, con los comandos de [datos/README.md](datos/README.md#cargar-en-supabase). Si la base ya estaba cargada antes de la fase 5, aplicar la [migración](datos/README.md#migraciones).
 6. Instalar el servidor MCP y registrarlo en Claude Desktop:
 
    ```bash
@@ -118,14 +118,15 @@ Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la ba
    ```
 
    El segundo comando imprime el bloque que se pega en la configuración de Claude Desktop. El detalle está en [mcp/README.md](mcp/README.md#registrar-en-claude-desktop).
-7. Importar el flujo de Telegram en n8n y publicarlo, con el túnel abierto: los pasos están en [automatizacion/README.md](automatizacion/README.md).
+7. Importar los flujos en n8n y publicar el de Telegram, con el túnel abierto: los pasos están en [automatizacion/README.md](automatizacion/README.md#importar-y-activar).
+8. Registrar el chat del personal que recibe los avisos del agente, con la sentencia de [datos/README.md](datos/README.md#personal-de-la-clínica). Qué hace el agente y cómo probarlo está en [agente/README.md](agente/README.md).
 
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
 |---|---|
 | [`automatizacion/`](automatizacion/) | Flujos de n8n exportados en JSON |
-| [`agente/`](agente/) | Prompt del sistema, herramientas y bitácora de decisiones |
+| [`agente/`](agente/) | Prompt del sistema, herramientas, esquema de la salida, casos de prueba y bitácora de decisiones |
 | [`mcp/`](mcp/) | Código del servidor MCP, `package.json` y configuración de Claude Desktop |
 | [`datos/`](datos/) | Esquema de la base, datos de prueba y consultas de los indicadores |
 | [`seguridad/`](seguridad/) | Matriz de exposición y prueba de inyección con capturas |
@@ -144,3 +145,4 @@ El enunciado permite usar IA con dos condiciones: registrar el uso aquí y poder
 | 2026-12-09 | Claude Code | Esquema de la base de datos, datos de prueba ficticios, pruebas automáticas y documentación de `datos/` | Pendiente |
 | 2026-12-09 | Claude Code | Servidor MCP con sus siete herramientas, pruebas automáticas, evidencia con el MCP Inspector y documentación de `mcp/` | Pendiente |
 | 2026-12-10 | Claude Code | Correcciones del túnel, flujo de solicitudes por Telegram en n8n, sus pruebas y su documentación | Pendiente |
+| 2026-12-10 | Claude Code | Agente de IA en n8n: regla de urgencias, herramientas, validación de la salida, bitácora, tabla del personal, pruebas y documentación | Pendiente |

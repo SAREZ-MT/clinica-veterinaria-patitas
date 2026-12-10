@@ -236,9 +236,14 @@ erDiagram
         text pregunta
         text respuesta
     }
+    personal_clinica {
+        bigint id PK
+        text nombre
+        bigint telegram_chat_id UK
+    }
 ```
 
-Todas las tablas tienen además la columna `creado_en` (`timestamptz`), con la fecha y hora en que se insertó la fila. El diagrama la omite para no repetirla diez veces.
+Todas las tablas tienen además la columna `creado_en` (`timestamptz`), con la fecha y hora en que se insertó la fila. El diagrama la omite para no repetirla en cada tabla.
 
 | Tabla | Para qué sirve | Requisito |
 |---|---|---|
@@ -252,6 +257,7 @@ Todas las tablas tienen además la columna `creado_en` (`timestamptz`), con la f
 | `bitacora_agente` | Qué decidió el agente en cada solicitud y por qué | Pieza 2 |
 | `recordatorios` | Avisos enviados de citas y de vacunas | R2, R4 |
 | `preguntas_frecuentes` | Horarios, precios y preparación para cirugía | R5 |
+| `personal_clinica` | Chats de Telegram del personal que recibe el aviso de una solicitud escalada. Se agregó en la fase 5 | Pieza 2 |
 
 ### Reglas de integridad
 
@@ -280,7 +286,7 @@ Canales: `telegram`, `formulario` y `mcp` en las citas (`mcp` es el personal des
 
 ### Acceso a las tablas
 
-Las diez tablas tienen activada la seguridad por filas (RLS) y no se crea ninguna política: los roles de la API de datos de Supabase no ven ni escriben ninguna fila. n8n y el servidor MCP usan la conexión del dueño de las tablas. La vista `v_proximas_dosis` se crea con `security_invoker = true`, para que lea las tablas con los permisos de quien consulta y no se salte esa protección.
+Las once tablas tienen activada la seguridad por filas (RLS) y no se crea ninguna política: los roles de la API de datos de Supabase no ven ni escriben ninguna fila. n8n y el servidor MCP usan la conexión del dueño de las tablas. La vista `v_proximas_dosis` se crea con `security_invoker = true`, para que lea las tablas con los permisos de quien consulta y no se salte esa protección.
 
 ### Cálculo de la próxima dosis
 
@@ -390,6 +396,16 @@ El enunciado exige al menos tres herramientas.
 | Confianza menor a 0,7 o tema ajeno a la clínica | Escala |
 
 La detección de urgencias usa raíces de palabras, no frases exactas: el criterio de aceptación dice «veneno para ratas», no «envenenamiento».
+
+**Cómo quedó construido (fase 5).** El detalle está en [`agente/README.md`](../agente/README.md). Tres decisiones que este diseño no traía:
+
+| Decisión | Por qué |
+|---|---|
+| El dueño lo fija el flujo, nunca el modelo | Ninguna herramienta puede leer ni cambiar datos de otro dueño, aunque el mensaje intente engañar al agente |
+| La salida la valida el código del flujo | Una salida que no cumple el esquema nunca llega al dueño: la solicitud se escala con una respuesta neutra |
+| El agente no recuerda mensajes anteriores | Para agendar hacen falta mascota, fecha, hora y motivo en un solo mensaje; si falta algo, lo pide |
+
+El aviso al personal llega por Telegram a los chats registrados en la tabla `personal_clinica`. Una solicitud de cancelación no tiene herramienta: se clasifica y se escala.
 
 ## 9. Indicadores
 
