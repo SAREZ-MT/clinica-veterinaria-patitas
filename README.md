@@ -17,7 +17,7 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 | 6 | Recordatorios e indicadores | Entrega final | Pendiente |
 | 7 | Seguridad | Entrega final | Pendiente |
 | 8 | Integración y pruebas de punta a punta | Entrega final | Pendiente |
-| 9 | Documentación final, video y sustentación | Entrega final | Pendiente |
+| 9 | Documentación final y sustentación en vivo | Entrega final | Pendiente |
 
 El detalle de cada fase está en [docs/plan-de-trabajo.md](docs/plan-de-trabajo.md).
 
@@ -42,7 +42,7 @@ El proyecto se desarrolla de forma individual: una sola persona asume los cuatro
 | Integración y automatización | Javier Sarez | Flujo de n8n, canal de entrada, validaciones, notificaciones y manejo de errores |
 | Agente de IA | Javier Sarez | Prompt del sistema, herramientas, salida estructurada, reglas de escalamiento y bitácora |
 | Servidor MCP | Javier Sarez | Herramientas, descripciones, validaciones con zod, pruebas en el Inspector y registro en Claude Desktop |
-| Datos, calidad y documentación | Javier Sarez | Modelo de datos, datos de prueba, indicadores, pruebas, README y video |
+| Datos, calidad y documentación | Javier Sarez | Modelo de datos, datos de prueba, indicadores, pruebas, README y guía de la sustentación |
 
 Líder del proyecto: Javier Sarez. El apoyo de herramientas de IA está registrado en la [bitácora de uso de IA](#bitácora-de-uso-de-ia).
 

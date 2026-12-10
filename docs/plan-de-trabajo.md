@@ -1,6 +1,6 @@
 # Plan de trabajo
 
-El proyecto se construye en diez fases cortas. Cada una termina con algo que se puede comprobar, y ninguna empieza sin cerrar la anterior. El video y la sustentación quedan para el final, cuando el sistema completo ya esté validado.
+El proyecto se construye en diez fases cortas. Cada una termina con algo que se puede comprobar, y ninguna empieza sin cerrar la anterior. La sustentación queda para el final, cuando el sistema completo ya esté validado: se hace en vivo, con todo funcionando, y no hay video.
 
 ## Vista rápida
 
@@ -15,7 +15,7 @@ El proyecto se construye en diez fases cortas. Cada una termina con algo que se 
 | 6 | Recordatorios e indicadores | Entrega final | Automatización (15) y Datos e indicadores (10) |
 | 7 | Seguridad | Entrega final | Seguridad (10) |
 | 8 | Integración de punta a punta | Entrega final | Integración de punta a punta (10) |
-| 9 | Documentación, video y sustentación | Entrega final | Documentación y video (5) y Sustentación individual (15) |
+| 9 | Documentación y sustentación en vivo | Entrega final | Documentación y video (5) y Sustentación individual (15) |
 
 ## Entregas del curso
 
@@ -23,7 +23,9 @@ El proyecto se construye en diez fases cortas. Cada una termina con algo que se 
 |---|---|---|---|
 | Avance 1 · Diseño | 10 % | Caso, equipo y roles; diagrama de arquitectura; modelo de datos; herramientas MCP descritas | 1 |
 | Avance 2 · Prototipo | 15 % | Canal real en n8n; servidor MCP probado en el Inspector; agente clasificando datos de prueba; demostración de 7 minutos | 2 a 5 |
-| Entrega final | 75 % | Sistema integrado y probado; indicadores y seguridad; README y video de 3 minutos; sustentación de 15 minutos | 6 a 9 |
+| Entrega final | 75 % | Sistema integrado y probado; indicadores y seguridad; README; sustentación en vivo de 15 minutos | 6 a 9 |
+
+**Cambio en la entrega final.** El enunciado pide un video de 3 minutos. El 10 de diciembre de 2026 el autor informó que el docente lo retiró: la entrega final se sustenta en vivo, con el sistema funcionando. Los nombres de los componentes de la rúbrica se dejan como están en el enunciado. La duración de la sustentación es la del enunciado (15 minutos) mientras el docente no indique otra.
 
 ## Fases en detalle
 
@@ -211,19 +213,19 @@ Hecho cuando:
 
 - [ ] Se cumplen en vivo los cuatro criterios de aceptación de la lista de abajo.
 - [ ] Están probados los casos normales y los de error de cada pieza.
-- [ ] Hay un guion de demostración de 10 minutos ensayado.
+- [ ] Hay un guion de demostración de 10 minutos ensayado, pensado para hacerse en vivo.
 
-### Fase 9 · Documentación, video y sustentación
+### Fase 9 · Documentación y sustentación en vivo
 
-**Objetivo:** cerrar la entrega. Se hace al final, con todo funcionando.
+**Objetivo:** cerrar la entrega con una sustentación en vivo que muestre y demuestre todo lo que pide el enunciado. Se hace al final, con todo funcionando. No hay video.
 
 Hecho cuando:
 
 - [ ] El README tiene caso, integrantes y roles, arquitectura, instalación y bitácora de uso de IA.
-- [ ] El video de 3 minutos muestra el sistema de punta a punta y está enlazado en el README.
 - [ ] La sustentación de 15 minutos está ensayada: 10 de demostración y 5 de preguntas.
 - [ ] El autor puede explicar cualquier línea de las cuatro piezas.
-- [ ] Hay un guion para el video de 3 minutos.
+- [ ] Hay una guía de sustentación en vivo: recorre, con el sistema funcionando, cada componente de la rúbrica y cada criterio de aceptación del enunciado, y dice qué se muestra, con qué mensaje o pregunta y qué debe verse.
+- [ ] La guía incluye la preparación previa (qué abrir, en qué orden y cómo dejar los datos listos) y qué hacer si algo falla en vivo.
 - [ ] Hay una guía que explica desde cero qué pide el trabajo, cómo se resolvió y qué se construyó.
 
 ## Lista de chequeo de la demostración
@@ -241,6 +243,6 @@ Son los criterios de aceptación del caso. Cada uno que falle en vivo descuenta 
 |---|---|
 | La dirección del túnel cambia en cada arranque | `scripts/tunel.sh` la actualiza y reinicia n8n; se abre el túnel antes de la demostración y no se cierra |
 | El nivel gratuito del modelo de lenguaje alcanza su límite | Tener configurado un segundo proveedor gratuito en n8n |
-| La demostración depende de internet | Grabar el video antes de la sustentación, como respaldo |
+| La demostración es en vivo y depende de internet | Ensayarla antes con la conexión que se va a usar y tener otra de respaldo (datos del celular); las capturas de cada fase quedan en el repositorio como evidencia si algo falla |
 | El enunciado pide equipos de 4 y este proyecto es individual | Confirmarlo con el docente antes del Avance 1 |
 | Una clave termina en el repositorio | `.env` ignorado desde el primer commit y revisión del historial en la fase 7 |
