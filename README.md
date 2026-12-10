@@ -10,7 +10,7 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 |---|---|---|---|
 | 0 | Configuración del repositorio y del entorno | — | Hecha |
 | 1 | Diseño: arquitectura, modelo de datos, herramientas MCP | Avance 1 | Hecha |
-| 2 | Base de datos y datos de prueba | Avance 2 | Pendiente |
+| 2 | Base de datos y datos de prueba | Avance 2 | Construida y probada en local; falta cargarla en Supabase |
 | 3 | Servidor MCP | Avance 2 | Pendiente |
 | 4 | Automatización: canal de Telegram en n8n | Avance 2 | Pendiente |
 | 5 | Agente de IA | Avance 2 | Pendiente |
@@ -131,3 +131,4 @@ El enunciado permite usar IA con dos condiciones: registrar el uso aquí y poder
 | 2026-12-09 | Claude Code | Análisis del enunciado y lista de lo que exige el caso | Pendiente |
 | 2026-12-09 | Claude Code | Estructura del repositorio, `docker-compose.yml` y `scripts/tunel.sh` | Pendiente |
 | 2026-12-09 | Claude Code | Borrador del documento de diseño, del plan de trabajo y de la guía de configuración | Pendiente |
+| 2026-12-09 | Claude Code | Esquema de la base de datos, datos de prueba ficticios, pruebas automáticas y documentación de `datos/` | Pendiente |

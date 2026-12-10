@@ -72,10 +72,13 @@ El esquema se desarrolla y se prueba sobre una base PostgreSQL local y desechabl
 
 Hecho cuando:
 
-- [ ] El esquema se aplica sin errores sobre una base vacía.
-- [ ] Reservar dos veces el mismo horario con el mismo veterinario es rechazado por la base.
-- [ ] La próxima dosis calculada coincide con el cálculo a mano de las 5 mascotas de la muestra.
-- [ ] Hay 30 mascotas o más, con vacunas al día y vencidas, y una con refuerzo en 7 días.
+- [x] El esquema se aplica sin errores sobre una base vacía.
+- [x] Reservar dos veces el mismo horario con el mismo veterinario es rechazado por la base.
+- [x] La próxima dosis calculada coincide con el cálculo a mano de las 5 mascotas de la muestra.
+- [x] Hay 30 mascotas o más, con vacunas al día y vencidas, y una con refuerzo en 7 días.
+- [ ] El esquema y los datos están cargados en Supabase.
+
+Los cuatro primeros puntos se comprueban con `bash datos/pruebas/ejecutar.sh`, sobre una base local desechable.
 
 ### Fase 3 · Servidor MCP
 

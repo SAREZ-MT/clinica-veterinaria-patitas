@@ -192,7 +192,7 @@ erDiagram
         int dosis_iniciales
         int intervalo_inicial_dias
         int edad_inicio_dias
-        int refuerzo_dias
+        int refuerzo_meses
     }
     vacunas_aplicadas {
         bigint id PK
@@ -238,6 +238,8 @@ erDiagram
     }
 ```
 
+Todas las tablas tienen además la columna `creado_en` (`timestamptz`), con la fecha y hora en que se insertó la fila. El diagrama la omite para no repetirla diez veces.
+
 | Tabla | Para qué sirve | Requisito |
 |---|---|---|
 | `duenos` | Persona responsable de la mascota y su chat de Telegram | R3 |
@@ -261,14 +263,26 @@ Las reglas viven en la base de datos, así n8n y el servidor MCP no pueden salt�
 | Cancelar una cita libera el horario | Al quedar en estado `cancelada`, la cita deja de contar para el índice único |
 | Las citas son de 30 minutos, de lunes a sábado, entre 8:00 y 17:30 | Restricciones `CHECK` sobre la fecha y la hora |
 | Con 2 veterinarios caben 2 citas por horario | Al agendar se asigna el primer veterinario libre; si ninguno lo está, se rechaza |
+| No se agenda un momento que ya pasó | `agendar_cita` rechaza una fecha anterior a hoy y una hora de hoy que no sea posterior a la actual; `disponibilidad` no ofrece esos horarios |
+| Dos solicitudes simultáneas del mismo horario no chocan | `agendar_cita` toma un candado por fecha y hora antes de buscar veterinario: la segunda solicitud espera a la primera y recibe al otro veterinario, o el mensaje de que no hay ninguno libre |
 | Un recordatorio no se envía dos veces | Clave única por tipo, cita o mascota y vacuna, y fecha objetivo |
-| Estados y especies válidos | Restricciones `CHECK` con la lista de valores permitidos |
+| Solo valores permitidos | Restricciones `CHECK` con la lista de especies, estados, canales, intenciones, prioridades y tipos de recordatorio |
 
 Estados de una cita: `programada`, `atendida`, `no_asistio` y `cancelada`.
 
+Canales: `telegram`, `formulario` y `mcp` en las citas (`mcp` es el personal desde Claude Desktop); `telegram` y `formulario` en las solicitudes.
+
+### Hora de la clínica
+
+«Hoy» y «ahora» son siempre la fecha y la hora de Cali (`America/Bogota`), sin importar la zona horaria del servidor ni la de la conexión. Supabase trabaja en UTC, cinco horas adelante: entre las 7:00 p. m. y la medianoche de Cali, para el servidor ya es el día siguiente. Por eso las reglas no usan la fecha del servidor, sino dos funciones de la base: `ahora()` y `hoy()`. La columna `creado_en` guarda el instante exacto y no depende de esa conversión.
+
+### Acceso a las tablas
+
+Las diez tablas tienen activada la seguridad por filas (RLS) y no se crea ninguna política: los roles de la API de datos de Supabase no ven ni escriben ninguna fila. n8n y el servidor MCP usan la conexión del dueño de las tablas. La vista `v_proximas_dosis` se crea con `security_invoker = true`, para que lea las tablas con los permisos de quien consulta y no se salte esa protección.
+
 ### Cálculo de la próxima dosis
 
-La fecha se calcula con SQL, no con el modelo de lenguaje.
+La fecha se calcula con SQL, no con el modelo de lenguaje. El cálculo está en la vista `v_proximas_dosis`, que devuelve una fila por mascota y por cada vacuna del plan de su especie.
 
 | Situación | Próxima dosis |
 |---|---|
@@ -276,9 +290,11 @@ La fecha se calcula con SQL, no con el modelo de lenguaje.
 | Perro con 1 o 2 dosis de múltiple | Fecha de la última dosis + 21 días |
 | Perro con 3 o más dosis de múltiple | Fecha de la última dosis + 1 año |
 | Rabia o triple felina con dosis previa | Fecha de la última dosis + 1 año |
-| Rabia o triple felina sin dosis previa | Pendiente desde el registro de la mascota (supuesto, ver sección 13) |
+| Rabia o triple felina sin dosis previa | Sin fecha (supuesto, ver sección 13) |
 
-Una vacuna está **vencida** cuando su próxima dosis es anterior a hoy, y **al día** en caso contrario.
+«+ 1 año» es la misma fecha del año siguiente, no 365 días. Por eso el plan guarda el refuerzo en meses (`refuerzo_meses` = 12): sumar 365 días daría un día menos cuando hay un 29 de febrero en medio.
+
+Una vacuna está **vencida** cuando su próxima dosis es anterior a hoy en Cali, **al día** cuando es hoy o una fecha futura, y **sin registro** cuando no tiene fecha porque nunca se registró una dosis. En la vista son los estados `vencida`, `al_dia` y `sin_registro`.
 
 ### Datos de prueba
 
@@ -290,7 +306,7 @@ La muestra del enunciado trae una sola fila por mascota, con el dueño y la últ
 | `dueno`, `telefono` | `duenos` |
 | `ultima_vacuna`, `fecha_ultima_vacuna` | `vacunas_aplicadas` |
 
-Se cargarán 30 mascotas o más, con citas en todos los estados y vacunas al día y vencidas. Las fechas se generan en relación con el día de la carga, para que siempre exista una mascota con refuerzo en 7 días.
+Se cargan 36 mascotas de 30 dueños, con citas en todos los estados y vacunas al día y vencidas. Las fechas se generan en relación con el día de la carga en Cali, para que siempre exista una mascota con refuerzo en 7 días.
 
 ## 7. Herramientas MCP
 
@@ -299,9 +315,9 @@ Siete herramientas: cinco de consulta y dos que modifican datos. El enunciado ex
 | Herramienta | Tipo | Parámetros | Devuelve | Errores controlados |
 |---|---|---|---|---|
 | `buscar_mascota` | Consulta | `termino`: nombre de la mascota o documento del dueño | Ficha de la mascota y nombre del dueño, con el teléfono enmascarado | Sin coincidencias |
-| `disponibilidad` | Consulta | `fecha` (AAAA-MM-DD) | Horarios libres del día | Fecha pasada, domingo o formato inválido |
-| `agendar_cita` | Modifica | `mascota`, `fecha`, `hora` (HH:MM), `motivo` | Identificador de la cita y veterinario asignado | Mascota inexistente, fuera de horario u horario ocupado |
-| `cancelar_cita` | Modifica | `id_cita` | Confirmación y horario liberado | Cita inexistente, ya cancelada o ya atendida |
+| `disponibilidad` | Consulta | `fecha` (AAAA-MM-DD) | Horarios libres del día; si la fecha es hoy, solo los que todavía no han pasado | Fecha pasada, domingo o formato inválido |
+| `agendar_cita` | Modifica | `mascota`, `fecha`, `hora` (HH:MM), `motivo` | Identificador de la cita y veterinario asignado | Mascota inexistente, fecha u hora que ya pasó, domingo, fuera de horario u horario ocupado |
+| `cancelar_cita` | Modifica | `id_cita` | Confirmación y horario liberado | Cita inexistente, ya cancelada, ya atendida o con inasistencia |
 | `historial_vacunas` | Consulta | `mascota` | Vacunas aplicadas y próxima dosis de cada una | Mascota inexistente |
 | `vacunas_proximas` | Consulta | `dias` (1 a 90) | Mascotas con una dosis en los próximos días | Valor fuera de rango |
 | `vacunas_vencidas` | Consulta | `mes` (AAAA-MM, opcional) | Mascotas con vacunas vencidas; con `mes`, solo las que vencieron ese mes | Formato de mes inválido |
@@ -439,7 +455,7 @@ Cada exigencia del enunciado, dónde se resuelve y en qué fase.
 | R3 · Registro de mascotas, dueños y vacunas | `duenos`, `mascotas`, `vacunas_aplicadas` | 2 |
 | R4 · Próxima dosis y aviso 7 días antes | Cálculo en SQL y flujo de aviso de vacuna | 2 y 6 |
 | R5 · Preguntas frecuentes y urgencias | `preguntas_frecuentes`, filtro de urgencias y agente | 5 |
-| Criterio 1 · Cita por Telegram sin doble reserva | Índice único de `citas` | 4 |
+| Criterio 1 · Cita por Telegram sin doble reserva | Candado por horario en `agendar_cita` e índice único de `citas` | 4 |
 | Criterio 2 · «Mi perro se comió un veneno para ratas» activa la urgencia | Filtro de urgencias en código | 5 |
 | Criterio 3 · Recordatorio a la mascota con refuerzo en 7 días | Flujo de aviso de vacuna | 6 |
 | Criterio 4 · «¿Qué mascotas tienen vacunas vencidas este mes?» | Herramienta `vacunas_vencidas` | 3 |
@@ -451,7 +467,7 @@ Cada exigencia del enunciado, dónde se resuelve y en qué fase.
 
 | Tema | Supuesto o pendiente |
 |---|---|
-| Rabia y triple felina sin dosis previa | El enunciado no fija la edad de inicio; se consideran pendientes desde el registro de la mascota |
+| Rabia y triple felina sin dosis previa | El enunciado no fija la edad de inicio; quedan sin fecha de próxima dosis, en estado `sin_registro`, y no se cuentan como vencidas |
 | Solicitudes que no son citas | Una urgencia o una pregunta frecuente también se registra como solicitud con radicado |
 | Recordatorios | Solo llegan a dueños que ya escribieron al bot; Telegram no permite iniciar la conversación |
 | Identidad del dueño | Se reconoce por su chat de Telegram; la primera vez se le pide el documento |

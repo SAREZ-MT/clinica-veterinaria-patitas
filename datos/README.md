@@ -1,13 +1,471 @@
-# Datos e indicadores
+# Base de datos de la clínica
 
-Base de datos compartida por n8n y por el servidor MCP (Supabase · PostgreSQL).
+Base de datos compartida por n8n y por el servidor MCP. Es PostgreSQL 15: se prueba en una base local desechable y se carga en Supabase.
 
-| Contenido | Estado |
+Todos los datos son ficticios (Ley 1581 de 2012): los nombres, documentos, teléfonos y direcciones son inventados.
+
+| Archivo | Qué es |
 |---|---|
-| Esquema de la base (`esquema.sql`) | Pendiente · fase 2 |
-| Datos de prueba ficticios, 30 mascotas o más | Pendiente · fase 2 |
-| Consultas de los indicadores | Pendiente · fase 6 |
-| Reporte de indicadores | Pendiente · fase 6 |
+| [`esquema.sql`](esquema.sql) | Hora de la clínica, tablas, reglas de integridad, plan de vacunación, funciones y vista |
+| [`datos-de-prueba.sql`](datos-de-prueba.sql) | 2 veterinarios, 30 dueños, 36 mascotas, 98 dosis, 39 citas y 8 preguntas frecuentes |
+| [`pruebas/ejecutar.sh`](pruebas/ejecutar.sh) | Ejecuta todas las pruebas en una base desechable |
+| `pruebas/NN-nombre.sql` | Una prueba por cada grupo de reglas |
+| [`pruebas/utilidades.sql`](pruebas/utilidades.sql) | Funciones de apoyo de las pruebas; no se cargan en Supabase |
 
-Todos los datos son ficticios (Ley 1581 de 2012). El modelo está en
-[docs/avance-1-diseno.md](../docs/avance-1-diseno.md#6-modelo-de-datos).
+El diseño está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#6-modelo-de-datos) y describe lo mismo que hay aquí. Este documento lo detalla.
+
+Pendiente para la fase 6: consultas y reporte de indicadores.
+
+## Tablas
+
+Todas las tablas tienen `creado_en`, que guarda la fecha y hora en que se insertó la fila.
+
+| Tabla | Para qué sirve |
+|---|---|
+| `duenos` | Persona responsable de la mascota |
+| `mascotas` | Ficha de cada mascota |
+| `veterinarios` | Los veterinarios de la clínica |
+| `citas` | Citas de 30 minutos, con su estado |
+| `plan_vacunacion` | El plan de vacunación del caso, guardado como datos |
+| `vacunas_aplicadas` | Historial: una fila por cada dosis aplicada |
+| `solicitudes` | Cada mensaje recibido, con su radicado y su clasificación |
+| `bitacora_agente` | Qué decidió el agente en cada solicitud y por qué |
+| `recordatorios` | Avisos de cita y de vacuna |
+| `preguntas_frecuentes` | Respuestas fijas sobre horarios, precios y cirugía |
+
+### Columnas que no se explican solas
+
+**`duenos`**
+
+| Columna | Significado |
+|---|---|
+| `documento` | Único. Es el criterio para buscar a un dueño; no se muestra en las respuestas |
+| `telefono`, `direccion` | Datos sensibles. Ninguna función ni vista de este esquema los devuelve |
+| `telegram_chat_id` | Chat de Telegram del dueño. Único. Queda vacío hasta que el dueño le escribe al bot |
+
+**`mascotas`**
+
+| Columna | Significado |
+|---|---|
+| `id_mascota` | Identificador con formato `M-001`. Ver [Identificadores](#identificadores) |
+| `especie` | `perro` o `gato` |
+| `fecha_nacimiento` | Obligatoria: de ella sale la fecha de la primera vacuna del cachorro |
+
+**`veterinarios`**
+
+| Columna | Significado |
+|---|---|
+| `activo` | Solo los veterinarios activos reciben citas y cuentan como cupo |
+
+**`citas`**
+
+| Columna | Significado |
+|---|---|
+| `id_cita` | Identificador con formato `C-0001` |
+| `veterinario_id` | Veterinario que atiende. Lo asigna `agendar_cita` |
+| `hora` | Hora de inicio. La cita dura 30 minutos |
+| `estado` | `programada`, `atendida`, `no_asistio` o `cancelada`. Empieza en `programada` |
+| `canal` | Por dónde se pidió: `telegram`, `formulario` o `mcp` (el personal, desde Claude Desktop) |
+
+**`plan_vacunacion`**
+
+| Columna | Significado |
+|---|---|
+| `especie`, `vacuna` | Juntas forman la clave: una fila por vacuna de cada especie |
+| `dosis_iniciales` | Cuántas dosis tiene el esquema inicial |
+| `intervalo_inicial_dias` | Días entre las dosis iniciales. Vacío cuando es una sola |
+| `edad_inicio_dias` | Edad a la que se aplica la primera dosis. Vacío cuando el caso no la fija |
+| `refuerzo_meses` | Cada cuántos meses se refuerza al terminar el esquema inicial |
+
+Las cuatro filas del plan las inserta `esquema.sql`:
+
+| especie | vacuna | dosis_iniciales | intervalo_inicial_dias | edad_inicio_dias | refuerzo_meses |
+|---|---|---|---|---|---|
+| perro | `multiple` | 3 | 21 | 42 | 12 |
+| perro | `rabia` | 1 | | | 12 |
+| gato | `triple_felina` | 1 | | | 12 |
+| gato | `rabia` | 1 | | | 12 |
+
+**`vacunas_aplicadas`**
+
+| Columna | Significado |
+|---|---|
+| `vacuna` | El mismo nombre que en el plan: `multiple`, `rabia` o `triple_felina`, sin tildes ni espacios. Una dosis con otro nombre no entra en el cálculo |
+| `dosis` | Número de la dosis: 1, 2, 3... |
+
+**`solicitudes`**
+
+| Columna | Significado |
+|---|---|
+| `radicado` | Identificador con formato `SOL-0001` |
+| `dueno_id` | Vacío cuando quien escribe todavía no está registrado |
+| `canal` | `telegram` o `formulario` |
+| `intencion` | `agendar_cita`, `cancelar_cita`, `pregunta_frecuente`, `vacunas`, `urgencia` u `otro`. Vacía hasta que el agente clasifica |
+| `prioridad` | `alta`, `media` o `baja` |
+| `es_urgencia` | Verdadero cuando el mensaje activó la ruta de urgencia |
+| `escalada` | Verdadero cuando la solicitud se pasó a una persona |
+| `id_cita` | La cita que generó la solicitud, si generó alguna |
+
+**`bitacora_agente`**
+
+| Columna | Significado |
+|---|---|
+| `radicado` | La solicitud a la que pertenece la decisión |
+| `salida` | El JSON de esquema fijo que devolvió el agente |
+| `herramientas_usadas` | Herramientas que el agente llamó para responder |
+| `motivo_escalamiento` | Por qué pasó la solicitud a una persona, si lo hizo |
+| `modelo` | Modelo de lenguaje que respondió |
+
+**`recordatorios`**
+
+| Columna | Significado |
+|---|---|
+| `tipo` | `cita_24h` (aviso un día antes de la cita) o `vacuna_7d` (aviso 7 días antes de la dosis) |
+| `id_cita` | Obligatoria en los avisos de cita |
+| `id_mascota`, `vacuna`, `fecha_objetivo` | Obligatorias en los avisos de vacuna. `fecha_objetivo` es la fecha de la dosis que se avisa |
+| `enviado_en` | Cuándo se envió. Vacío mientras no se haya enviado |
+
+**`preguntas_frecuentes`**
+
+| Columna | Significado |
+|---|---|
+| `tema` | Los datos de prueba usan `horarios`, `precios` y `cirugia` |
+
+## Identificadores
+
+Tres tablas tienen un identificador con formato, que genera la base de datos:
+
+| Tabla | Columna | Formato |
+|---|---|---|
+| `mascotas` | `id_mascota` | `M-001` |
+| `citas` | `id_cita` | `C-0001` |
+| `solicitudes` | `radicado` | `SOL-0001` |
+
+- Si la fila se inserta sin identificador, la base asigna el siguiente.
+- Si la fila trae su identificador, se conserva. Así entran las mascotas de los datos de prueba, que traen el suyo (`M-001` a `M-036`).
+- Quien inserte filas con identificador propio debe adelantar el contador, como hace la última sentencia de `datos-de-prueba.sql`. Si no, la siguiente fila sin identificador recibiría uno que ya existe.
+- Cuando el número supera el ancho del formato se deja completo: después de `M-999` sigue `M-1000`.
+
+## Hora de la clínica
+
+La clínica está en Cali y Supabase trabaja en UTC, cinco horas adelante. Entre las 7:00 p. m. y la medianoche de Cali, para el servidor ya es el día siguiente. Por eso ninguna regla usa la fecha ni la hora del servidor: «hoy» y «ahora» salen siempre de dos funciones.
+
+| Función | Devuelve |
+|---|---|
+| `ahora()` | La fecha y la hora de este momento en Cali (`America/Bogota`) |
+| `hoy()` | La fecha de hoy en Cali. Es la parte de fecha de `ahora()` |
+
+El resultado no depende de la zona horaria del servidor ni de la de la conexión.
+
+```sql
+select ahora(), hoy();
+
+-- Con un instante conocido: a las 00:30 UTC del 10 de diciembre, en Cali todavía es 9 de diciembre.
+select ahora(timestamptz '2026-12-10 00:30:00+00');   -- 2026-12-09 19:30:00
+```
+
+- Las funciones, la vista y los datos de prueba usan `hoy()` y `ahora()`. Una consulta nueva (de n8n, del servidor MCP o de los indicadores) debe usarlas también, en lugar de la fecha del servidor.
+- `creado_en` sigue siendo `timestamptz`: guarda el instante exacto. Para verlo en hora de Cali se usa `ahora(creado_en)`.
+
+## Reglas de integridad
+
+Las reglas viven en la base de datos. Así n8n y el servidor MCP no pueden saltárselas ni tener versiones distintas.
+
+| Regla | Cómo se garantiza | Nombre en el esquema |
+|---|---|---|
+| No se reserva dos veces el mismo horario | Índice único sobre veterinario, fecha y hora, que no cuenta las citas canceladas | `citas_sin_doble_reserva` |
+| Cancelar una cita libera el horario | La cita pasa a `cancelada` y sale del índice único | `citas_sin_doble_reserva` |
+| Las citas van de 8:00 a 17:30 | `CHECK` sobre la hora | `citas_horario_de_atencion` |
+| Las citas empiezan en punto o a la media hora | `CHECK` sobre los minutos | `citas_bloque_de_30_minutos` |
+| No hay citas los domingos | `CHECK` sobre la fecha | `citas_sin_domingos` |
+| Con 2 veterinarios caben 2 citas por horario | `agendar_cita` asigna el primer veterinario libre y rechaza si no hay | función `agendar_cita` |
+| No se agenda un momento que ya pasó | `agendar_cita` compara la fecha y la hora con `hoy()` y `ahora()`; `disponibilidad` no ofrece esos horarios | funciones `agendar_cita` y `disponibilidad` |
+| Dos solicitudes simultáneas del mismo horario no chocan | `agendar_cita` toma un candado por fecha y hora antes de buscar veterinario | función `agendar_cita` |
+| Un recordatorio no se repite | Clave única por cita y tipo, y por mascota, vacuna, fecha objetivo y tipo | `recordatorios_uno_por_cita`, `recordatorios_uno_por_dosis` |
+| Cada recordatorio trae los datos que lo identifican | `CHECK` según el tipo | `recordatorios_cita_con_su_cita`, `recordatorios_vacuna_con_sus_datos` |
+| Solo valores permitidos | `CHECK` con la lista de especies, estados, canales, intenciones, prioridades y tipos | restricciones terminadas en `_valida` o `_valido` |
+| Una mascota tiene dueño; una cita, mascota y veterinario | Claves foráneas | |
+
+La regla de los datos del recordatorio existe porque, para una clave única, dos valores vacíos nunca son iguales. Sin ella se podrían guardar dos avisos de cita sin cita, y la regla de no repetir no los detectaría.
+
+La regla del momento que ya pasó vive solo en las funciones. Como `CHECK` de la tabla no serviría: impediría guardar el historial de citas de días anteriores.
+
+## Funciones
+
+Las tres funciones son la única vía prevista para consultar cupos, agendar y cancelar. Cuando una regla no se cumple, lanzan un error con un mensaje en español que se puede mostrar tal cual.
+
+Las fechas de los ejemplos son de diciembre de 2026. Al probarlos hay que usar una fecha de hoy en adelante que no sea domingo.
+
+### `disponibilidad(p_fecha date)`
+
+Devuelve una fila por cada horario de 30 minutos que todavía tiene un veterinario libre, con el número de cupos.
+
+- Un horario lleno no aparece.
+- Si la fecha es hoy, solo aparecen los horarios posteriores a la hora actual de Cali.
+- Un domingo o una fecha que ya pasó no devuelven filas.
+
+```sql
+select * from disponibilidad(date '2026-12-21');
+```
+
+```text
+   hora   | cupos_libres
+----------+--------------
+ 08:00:00 |            2
+ 08:30:00 |            2
+ 09:00:00 |            2
+ ...
+```
+
+### `agendar_cita(p_id_mascota text, p_fecha date, p_hora time, p_motivo text, p_canal text)`
+
+Agenda una cita con el primer veterinario activo que esté libre, empezando por el de menor `id`. Devuelve el identificador de la cita y el nombre del veterinario.
+
+```sql
+select * from agendar_cita('M-001', date '2026-12-21', time '10:00', 'Control general', 'telegram');
+```
+
+```text
+ id_cita |    veterinario
+---------+--------------------
+ C-0040  | Dra. Lucía Benítez
+```
+
+Las validaciones se hacen en este orden:
+
+| Situación | Mensaje |
+|---|---|
+| La mascota no existe | `La mascota M-999 no existe.` |
+| La fecha es anterior a hoy | `La fecha 2026-12-09 ya pasó. Elija una fecha de hoy en adelante.` |
+| La fecha es hoy y la hora no es posterior a la actual | `La hora 10:00 de hoy ya pasó. Elija una hora posterior u otra fecha.` |
+| La fecha es domingo | `El 2026-12-27 es domingo y la clínica no atiende. Elija un día de lunes a sábado.` |
+| La hora está fuera del horario | `La hora 18:00 está fuera del horario de atención. La primera cita es a las 08:00 y la última a las 17:30.` |
+| La hora no es en punto ni a la media | `La hora 10:15 no es válida. Las citas duran 30 minutos y empiezan en punto o a la media hora, por ejemplo 10:00 o 10:30.` |
+| Los dos veterinarios están ocupados | `No hay veterinario disponible el 2026-12-21 a las 10:00. Consulte la disponibilidad y elija otro horario.` |
+
+Una solicitud rechazada no guarda nada.
+
+«Hoy» y «la hora actual» son los de Cali. Una cita para hoy a las 10:30 se puede pedir hasta las 10:29; a las 10:30 en punto ya no.
+
+**Solicitudes simultáneas.** Antes de buscar veterinario, la función toma un candado para esa fecha y hora, con `pg_advisory_xact_lock`. Si dos personas piden el mismo horario en el mismo instante:
+
+1. La primera toma el candado y sigue.
+2. La segunda espera a que la primera termine.
+3. Al continuar, la segunda ya ve la cita de la primera: recibe al otro veterinario o, si no queda ninguno, el mensaje de que no hay veterinario disponible.
+
+El candado se suelta solo cuando termina la transacción, y solo hace esperar a quienes piden ese mismo horario. El índice `citas_sin_doble_reserva` queda como segunda protección, para las citas que se inserten directamente en la tabla.
+
+### `cancelar_cita(p_id_cita text)`
+
+Cancela una cita que está `programada`. Devuelve la cita y el horario que quedó libre. La fila no se borra: cambia de estado, y por eso queda en el historial.
+
+```sql
+select * from cancelar_cita('C-0040');
+```
+
+```text
+ id_cita |   fecha    |   hora
+---------+------------+----------
+ C-0040  | 2026-12-21 | 10:00:00
+```
+
+| Situación | Mensaje |
+|---|---|
+| La cita no existe | `La cita C-9999 no existe.` |
+| Ya estaba cancelada | `La cita C-0040 ya estaba cancelada.` |
+| Ya fue atendida | `La cita C-0001 ya fue atendida y no se puede cancelar.` |
+| Quedó como inasistencia | `La cita C-0003 quedó como inasistencia y no se puede cancelar.` |
+
+### `formato_id(p_prefijo text, p_numero bigint, p_ancho integer)`
+
+Función interna que arma los identificadores: `formato_id('M-', 7, 3)` devuelve `M-007`.
+
+## Vista `v_proximas_dosis`
+
+Una fila por mascota y por cada vacuna del plan de su especie: dos filas por mascota. La fecha la calcula SQL, no el modelo de lenguaje.
+
+| Columna | Significado |
+|---|---|
+| `id_mascota` | La mascota |
+| `vacuna` | Vacuna del plan de su especie |
+| `dosis_aplicadas` | Cuántas dosis de esa vacuna tiene registradas |
+| `fecha_ultima_dosis` | Fecha de la más reciente. Vacía si no tiene ninguna |
+| `proxima_dosis` | Fecha en que le toca la siguiente. Vacía si no se puede calcular |
+| `estado` | `al_dia`, `vencida` o `sin_registro` |
+
+Cálculo de `proxima_dosis`:
+
+| Situación | Próxima dosis |
+|---|---|
+| Perro sin ninguna dosis de múltiple | Fecha de nacimiento + 42 días |
+| Perro con 1 o 2 dosis de múltiple | Última dosis + 21 días |
+| Perro con 3 dosis o más de múltiple | Última dosis + 1 año |
+| Rabia o triple felina con dosis previa | Última dosis + 1 año |
+| Rabia o triple felina sin dosis previa | Sin fecha |
+
+«Más 1 año» es la misma fecha del año siguiente, no 365 días: una dosis del 1 de junio se refuerza el 1 de junio, también cuando hay un 29 de febrero en medio.
+
+Cálculo de `estado`:
+
+| Estado | Cuándo |
+|---|---|
+| `sin_registro` | No hay `proxima_dosis`: la vacuna nunca se registró y el caso no dice cuándo empieza |
+| `vencida` | `proxima_dosis` es anterior a `hoy()`, la fecha de Cali |
+| `al_dia` | `proxima_dosis` es hoy o una fecha futura |
+
+Resultado para la muestra del enunciado, que coincide con el cálculo a mano:
+
+| Mascota | Vacuna | Última dosis | Próxima dosis |
+|---|---|---|---|
+| M-001 Luna | `multiple` (2 dosis) | 2025-10-12 | 2025-11-02 |
+| M-002 Michi | `triple_felina` | 2025-11-20 | 2026-11-20 |
+| M-003 Rocky | `rabia` | 2025-12-01 | 2026-12-01 |
+| M-004 Nala | `rabia` | 2025-07-15 | 2026-07-15 |
+| M-005 Toby | `multiple` (1 dosis) | 2026-10-13 | 2026-11-03 |
+
+Consultas de ejemplo:
+
+```sql
+-- Mascotas con una dosis exactamente dentro de 7 días (aviso al dueño)
+select id_mascota, vacuna, proxima_dosis
+from v_proximas_dosis
+where proxima_dosis = hoy() + 7;
+
+-- Vacunas que vencieron este mes
+select id_mascota, vacuna, proxima_dosis
+from v_proximas_dosis
+where estado = 'vencida'
+  and proxima_dosis >= date_trunc('month', hoy())::date;
+```
+
+## Seguridad
+
+- **Seguridad por filas (RLS).** Está activada en las diez tablas y no se creó ninguna política. Sin políticas, los roles de la API de datos de Supabase no ven ni escriben ninguna fila.
+- **Conexión de n8n y del servidor MCP.** Usan la conexión del dueño de las tablas, que no está sujeta a RLS. Para ellos nada cambia.
+- **La vista no abre un hueco.** Está creada con `security_invoker = true`: lee las tablas con los permisos de quien consulta. Una vista corriente las leería con los permisos de su dueño y se saltaría RLS.
+- **Las funciones tampoco.** Se ejecutan con los permisos de quien las llama.
+
+Los cuatro puntos están comprobados en `pruebas/01-esquema.sql` y `pruebas/05-proximas-dosis.sql`, con un rol que no es el dueño de las tablas.
+
+## Datos de prueba
+
+`datos-de-prueba.sql` se carga una sola vez, sobre un esquema recién creado. Si la base ya tiene datos, se detiene con un mensaje y no cambia nada.
+
+Incluye las cinco mascotas de la muestra del enunciado con sus valores exactos. La muestra trae una fila por mascota; al cargarla se reparte así:
+
+| Columnas de la muestra | Tabla |
+|---|---|
+| `id_mascota`, `nombre`, `especie`, `raza`, `fecha_nacimiento` | `mascotas` |
+| `dueno`, `telefono` | `duenos` (el documento y la dirección son inventados) |
+| `ultima_vacuna`, `fecha_ultima_vacuna` | `vacunas_aplicadas` |
+
+«múltiple dosis 2» se carga como dos dosis de `multiple`: la del enunciado y otra 21 días antes.
+
+Las demás fechas se calculan a partir de `hoy()`, el día de la carga en Cali. Por eso los datos sirven igual cualquier día y a cualquier hora:
+
+| Qué hay siempre | Para qué sirve |
+|---|---|
+| Al menos una mascota con una dosis exactamente dentro de 7 días (Rocco y Maya) | Aviso de vacuna 7 días antes |
+| Al menos 8 mascotas con todas sus vacunas al día | Indicador de vacunas al día |
+| Al menos 5 mascotas con una vacuna vencida, sin contar las de la muestra | Indicador y consulta de vacunas vencidas |
+| Citas de las últimas 5 semanas completas: atendidas, canceladas y 6 inasistencias | Indicadores de citas e inasistencia |
+| Citas programadas para mañana y para la próxima semana | Recordatorio de cita y agenda |
+| Preguntas frecuentes de horarios, precios y cirugía | Respuestas del agente |
+
+Si mañana es domingo, las citas de «mañana» quedan para el lunes: la clínica no atiende los domingos.
+
+## Pruebas
+
+Solo se necesita Docker, con la imagen `postgres:15-alpine` descargada.
+
+```bash
+bash datos/pruebas/ejecutar.sh
+```
+
+```text
+Iniciando PostgreSQL 15 desechable (clinica-pruebas-12345-1796862195)...
+OK      esquema.sql
+OK      datos-de-prueba.sql
+OK      pruebas/utilidades.sql
+OK      01-esquema.sql (34 comprobaciones)
+OK      02-agendar-cita.sql (30 comprobaciones)
+OK      03-disponibilidad.sql (19 comprobaciones)
+OK      04-cancelar-cita.sql (13 comprobaciones)
+OK      05-proximas-dosis.sql (26 comprobaciones)
+OK      06-recordatorios.sql (6 comprobaciones)
+OK      07-datos-de-prueba.sql (22 comprobaciones)
+OK      08-hora-de-la-clinica.sql (12 comprobaciones)
+OK      09-reservas-simultaneas.sql (10 comprobaciones)
+Resultado: 9 de 9 archivos de prueba pasaron.
+```
+
+Para ver cada comprobación por su nombre:
+
+```bash
+DETALLE=1 bash datos/pruebas/ejecutar.sh
+```
+
+Qué hace el script:
+
+1. Levanta un PostgreSQL 15 en un contenedor nuevo, sin puerto publicado y sin volumen.
+2. Aplica `esquema.sql` y después `datos-de-prueba.sql`.
+3. Ejecuta cada archivo de prueba, en orden.
+4. Borra el contenedor al terminar, también cuando algo falla.
+
+Termina con código 0 si todo pasó y con 1 si algo falló. Las pruebas nunca tocan Supabase ni el contenedor de n8n.
+
+| Archivo | Qué comprueba |
+|---|---|
+| `01-esquema.sql` | Las diez tablas, sus claves, las listas de valores, los identificadores y RLS |
+| `02-agendar-cita.sql` | Horario, bloques de 30 minutos, domingos, índice único y `agendar_cita` con todos sus rechazos, incluido el de un momento que ya pasó |
+| `03-disponibilidad.sql` | Los 20 horarios del día, cómo bajan los cupos y que no se ofrecen fechas ni horas que ya pasaron |
+| `04-cancelar-cita.sql` | `cancelar_cita`, sus rechazos y que el horario se puede reservar de nuevo |
+| `05-proximas-dosis.sql` | El plan, cada regla del cálculo, los tres estados y las cinco fechas de la muestra |
+| `06-recordatorios.sql` | Que un recordatorio no se repite |
+| `07-datos-de-prueba.sql` | Las propiedades de los datos de prueba |
+| `08-hora-de-la-clinica.sql` | Que `hoy()`, `ahora()` y el estado de las vacunas no cambian con la zona horaria de la conexión |
+| `09-reservas-simultaneas.sql` | Dos conexiones que piden el mismo horario a la vez: la segunda espera y recibe al otro veterinario |
+
+Los archivos 01 a 08 trabajan dentro de una transacción que se deshace al final, así que una prueba no afecta a la siguiente. Una prueba que espera un rechazo comprueba que la sentencia falle y que falle por el motivo esperado.
+
+Dos casos necesitan algo más:
+
+- **Pruebas que dependen de la hora.** Para que den lo mismo a cualquier hora del día, fijan el reloj con `pruebas.fijar_reloj`, que reemplaza `ahora()` por una versión que devuelve siempre el mismo momento. El cambio se deshace con la transacción.
+- **`09-reservas-simultaneas.sql`.** Abre dos conexiones más con `dblink`, una extensión incluida en PostgreSQL que se instala solo en la base de pruebas. No usa una pausa fija: consulta `pg_locks` hasta ver que la segunda conexión está esperando el candado. Como cada conexión debe confirmar sus cambios para que las otras los vean, no va dentro de una transacción; al final borra las citas que creó.
+
+## Cargar en Supabase
+
+Requisitos: el proyecto de Supabase creado y `DATABASE_URL` en `.env`, como indica [docs/configuracion-manual.md](../docs/configuracion-manual.md#supabase).
+
+Desde la raíz del repositorio:
+
+```bash
+# 1. Dejar DATABASE_URL disponible en la terminal, sin mostrarla en pantalla
+set -a; source .env; set +a
+
+# 2. Crear el esquema (una sola vez, sobre la base vacía)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f datos/esquema.sql
+
+# 3. Cargar los datos de prueba (una sola vez)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f datos/datos-de-prueba.sql
+
+# 4. Comprobar: debe responder 36
+psql "$DATABASE_URL" -c "select count(*) as mascotas from mascotas;"
+```
+
+`ON_ERROR_STOP=1` hace que `psql` se detenga en el primer error. Cada archivo va dentro de una transacción, así que un error no deja nada a medias.
+
+Si `psql` no está instalado, se puede usar el de la imagen de Docker. El archivo entra por la entrada estándar:
+
+```bash
+docker run --rm -i postgres:15-alpine psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f - < datos/esquema.sql
+docker run --rm -i postgres:15-alpine psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f - < datos/datos-de-prueba.sql
+```
+
+Los dos archivos se aplican una sola vez. Al repetirlos se detienen sin cambiar nada: el esquema, con un error de objeto ya existente; los datos, con el mensaje «La base ya tiene datos».
+
+## Limitaciones conocidas
+
+- **Canal no válido.** Si `agendar_cita` recibe un canal que no está en la lista, la cita no se guarda, pero el rechazo llega con el mensaje de la restricción `citas_canal_valido` y no con uno en español. El canal no lo escribe la persona: lo fija cada pieza (n8n envía `telegram`; el servidor MCP, `mcp`).
+- **Nombres de vacuna.** `vacunas_aplicadas.vacuna` no se valida contra el plan. Una dosis guardada con otro nombre (por ejemplo `Rabia` o `múltiple`) no entra en el cálculo de la vista.
+- **El candado supone el modo de transacción normal de PostgreSQL** (`read committed`), que es el que usan n8n y el servidor MCP si no se cambia. En un modo más estricto, la segunda solicitud no vería la cita de la primera después de esperar, y la rechazaría el índice único con un error de clave duplicada. En ningún caso quedan dos citas en el mismo horario.
