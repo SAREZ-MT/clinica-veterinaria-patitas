@@ -1,0 +1,95 @@
+// Nodo «Interpretar el mensaje»: lee lo que entregó Telegram y decide qué es.
+// No consulta la base ni aplica reglas de la clínica: solo revisa la forma del mensaje.
+
+import { entreComillas, mensajeParaTelegram } from "./comun.js";
+
+/** Texto con el que se registra el mensaje que trae un documento: el número no se guarda en la solicitud. */
+export const TEXTO_DE_VINCULACION = "Envío del documento para vincular el chat.";
+
+const SOLO_TEXTO =
+  "Por ahora solo puedo leer mensajes de texto. Escriba su solicitud o envíe /ayuda para ver cómo pedir una cita.";
+
+/** Verdadero si el texto es AAAA-MM-DD y ese día existe en el calendario. */
+export function esFechaReal(texto) {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return false;
+  const [anio, mes, dia] = partes.slice(1).map(Number);
+  if (anio < 1 || mes < 1 || mes > 12 || dia < 1) return false;
+  const bisiesto = (anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0;
+  const diasDelMes = [31, bisiesto ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return dia <= diasDelMes[mes - 1];
+}
+
+/**
+ * Revisa los datos de «/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>».
+ * Si la mascota es del dueño lo decide después «Redactar la respuesta»; si el
+ * día y la hora sirven (domingos, horario, cupos) lo decide la base.
+ *
+ * @param {string[]} datos Las palabras que siguen al comando.
+ * @returns {{ cita: object | null, problemas: string[] }}
+ */
+function interpretarCita([mascota, fecha, hora, ...palabras]) {
+  if (hora === undefined) {
+    return { cita: null, problemas: ["Faltan datos. Se necesitan la mascota, la fecha, la hora y el motivo."] };
+  }
+  const motivo = palabras.join(" ");
+  const letras = Array.from(motivo).length;
+  const problemas = [];
+  if (!esFechaReal(fecha)) {
+    problemas.push(`La fecha ${entreComillas(fecha)} no es válida. Escríbala como AAAA-MM-DD y revise que el día exista.`);
+  }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)) {
+    problemas.push(`La hora ${entreComillas(hora)} no es válida. Escríbala como HH:MM, en formato de 24 horas.`);
+  }
+  if (letras === 0) {
+    problemas.push("Falta el motivo de la cita, de 3 a 200 caracteres.");
+  } else if (letras < 3 || letras > 200) {
+    problemas.push(`El motivo debe tener entre 3 y 200 caracteres; el suyo tiene ${letras}.`);
+  }
+  return problemas.length > 0 ? { cita: null, problemas } : { cita: { mascota, fecha, hora, motivo }, problemas };
+}
+
+/**
+ * Decide qué hacer con una actualización de Telegram.
+ *
+ * @param {object} actualizacion Lo que entrega el Telegram Trigger.
+ * @returns {object} Siempre trae `ruta`:
+ *   - `descartar`: no es un chat privado; el flujo termina sin responder.
+ *   - `responder`: el mensaje no es texto; trae `chat_id` y la `respuesta`.
+ *   - `atender`: es texto; trae `chat_id`, `tipo` (`documento`, `ayuda`, `cita`
+ *     u `otro`), el `texto` y la `intencion` con que se registra la solicitud,
+ *     el `documento` si lo es, y la `cita` pedida o sus `problemas`.
+ */
+export function interpretarMensaje(actualizacion) {
+  const mensaje = actualizacion?.message;
+  const chatId = mensaje?.chat?.id;
+  if (mensaje?.chat?.type !== "private" || !Number.isSafeInteger(chatId)) {
+    return { ruta: "descartar" };
+  }
+
+  const texto = typeof mensaje.text === "string" ? mensaje.text.trim() : "";
+  if (texto === "") {
+    return { ruta: "responder", ...mensajeParaTelegram(chatId, SOLO_TEXTO) };
+  }
+
+  const otro = { ruta: "atender", chat_id: chatId, tipo: "otro", texto, intencion: null, documento: null, cita: null, problemas: [] };
+  if (/^\d{5,15}$/.test(texto)) {
+    return { ...otro, tipo: "documento", texto: TEXTO_DE_VINCULACION, documento: texto };
+  }
+
+  const [primera, ...resto] = texto.split(/\s+/);
+  // Telegram puede añadir el nombre del bot al comando: /ayuda@NombreDelBot.
+  const comando = primera.toLowerCase().replace(/@\w+$/, "");
+  if (comando === "/start" || comando === "/ayuda") {
+    return { ...otro, tipo: "ayuda" };
+  }
+  if (comando === "/cita") {
+    return { ...otro, tipo: "cita", intencion: "agendar_cita", ...interpretarCita(resto) };
+  }
+  return otro;
+}
+
+/** Lo que ejecuta el nodo en n8n. */
+export function nodo({ $input }) {
+  return [{ json: interpretarMensaje($input.first().json) }];
+}

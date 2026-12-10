@@ -1,0 +1,17 @@
+{
+  "name": "clinica-patitas-automatizacion",
+  "version": "1.0.0",
+  "description": "Flujo de n8n que atiende por Telegram las solicitudes de la Clínica Veterinaria Patitas: el código de sus nodos, las consultas, el script que lo arma y las pruebas.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "construir": "node construir.js",
+    "test": "bash pruebas/ejecutar.sh"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "devDependencies": {
+    "pg": "^8.23.1"
+  }
+}
