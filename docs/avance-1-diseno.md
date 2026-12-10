@@ -415,8 +415,9 @@ Borrador de la matriz de exposición. Se cierra en la fase 7 con la prueba de in
 | Dirección del dueño | No | No | No | Regla del caso; ninguna función la necesita |
 | Documento del dueño | No | No | Solo como criterio de búsqueda | Evita exponerlo en las respuestas |
 | Claves y cadena de conexión | No | No | No | Viven en variables de entorno y en credenciales de n8n |
+| Editor y API de n8n | No | No | No | El túnel los publica mientras está abierto, protegidos por el inicio de sesión de n8n; se abre solo cuando se necesita Telegram |
 
-Un punto de exposición no es un dato sino un servicio: mientras el túnel está abierto, el editor de n8n queda visible desde internet, protegido solo por su inicio de sesión. Por eso el túnel se abre únicamente cuando se necesita Telegram, y en la fase 4 se evalúa publicar solo las rutas de webhook.
+Un punto de exposición no es un dato sino un servicio: mientras el túnel está abierto, todo n8n queda visible desde internet, no solo los webhooks. El editor y la API quedan protegidos solo por el inicio de sesión de n8n. Por eso el túnel se abre únicamente cuando se necesita Telegram y se cierra al terminar. En la fase 4 se evaluó publicar solo las rutas de webhook y no se implementó: sin cuenta de Cloudflare no hay una forma documentada de hacerlo. Las opciones y la recomendación están en [scripts/README.md](../scripts/README.md).
 
 Reglas de seguridad del caso:
 

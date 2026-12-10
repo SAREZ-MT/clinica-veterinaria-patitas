@@ -124,6 +124,8 @@ Hecho cuando:
 - [ ] Una cita pedida por Telegram queda registrada.
 - [ ] Pedir el mismo horario cuando ya no hay veterinario libre es rechazado con un mensaje claro.
 
+Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas automáticas: 84 del flujo, entre ellas una conversación completa dentro de n8n 2.4.6 con una API de Telegram de mentira, y 9 del túnel. Los cinco ítems siguen abiertos porque falta la evidencia con el túnel abierto y el bot real. De los cinco puntos de la tabla, cuatro están corregidos; publicar solo los webhooks se evaluó y no se implementó ([scripts/README.md](../scripts/README.md)).
+
 ### Fase 5 · Agente de IA
 
 **Objetivo:** clasificar, priorizar y escalar cada solicitud.
@@ -185,6 +187,12 @@ Pendientes que dejó la revisión del servidor MCP:
 - [ ] Poner un límite de tiempo también en la base (`statement_timeout`) y probarlo contra Supabase.
 - [ ] Dar un mensaje propio cuando se agota la espera de una consulta: hoy responde que no hay conexión.
 
+Pendientes que dejó el flujo de Telegram:
+
+- [ ] Limitar los intentos de vinculación: hoy el documento es la única prueba de identidad y no hay tope de intentos ni de mensajes.
+- [ ] El nodo de Postgres de n8n no entrega el código del error, así que el flujo reconoce los rechazos de `agendar_cita` por su texto. Al agregar una regla hay que agregar su mensaje en `automatizacion/codigo/explicar-rechazo.js`.
+- [ ] El historial de ejecuciones de n8n guarda el documento que escribe el dueño: definir cuánto tiempo se conserva.
+
 ### Fase 8 · Integración de punta a punta
 
 **Objetivo:** recorrer el sistema completo sin pasos manuales escondidos.
@@ -205,6 +213,8 @@ Hecho cuando:
 - [ ] El video de 3 minutos muestra el sistema de punta a punta y está enlazado en el README.
 - [ ] La sustentación de 15 minutos está ensayada: 10 de demostración y 5 de preguntas.
 - [ ] El autor puede explicar cualquier línea de las cuatro piezas.
+- [ ] Hay un guion para el video de 3 minutos.
+- [ ] Hay una guía que explica desde cero qué pide el trabajo, cómo se resolvió y qué se construyó.
 
 ## Lista de chequeo de la demostración
 

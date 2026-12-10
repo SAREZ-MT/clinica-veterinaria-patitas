@@ -14,7 +14,8 @@ Estos pasos necesitan cuentas personales, así que solo puede hacerlos el autor.
 | 4 | [Bot de Telegram](#bot-de-telegram): crear el bot y guardar el token en `.env` y en n8n | Fase 4 |
 | 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje): guardarla en n8n | Fase 5 |
 | 6 | [Claude Desktop](#claude-desktop): registrar el servidor MCP | Fase 3 |
-| — | [Túnel](#túnel): no requiere nada todavía | Fase 4 |
+| 7 | [Credencial de Postgres en n8n](#credencial-de-postgres-en-n8n): crear `Supabase Patitas` | Fase 4 |
+| — | [Túnel](#túnel): se abre solo para probar el bot | Fase 4 |
 
 ## GitHub
 
@@ -114,21 +115,47 @@ Pasos:
 
 Comprobar: n8n debe indicar que la conexión fue exitosa.
 
+## Credencial de Postgres en n8n
+
+El flujo de Telegram lee y escribe en Supabase con una credencial de n8n de tipo **Postgres**. Debe llamarse exactamente `Supabase Patitas`: el archivo del flujo la nombra y n8n la enlaza por ese nombre al importar. Se crea antes de importar el flujo.
+
+1. En n8n, abrir **Credentials**, **Add credential** y elegir **Postgres**.
+2. Completar con los datos de la cadena *Session pooler* de Supabase:
+
+   | Campo | Valor |
+   |---|---|
+   | Host | El servidor, que termina en `pooler.supabase.com` |
+   | Database | `postgres` |
+   | User | El usuario completo, con el punto: `postgres.xxxx` |
+   | Password | La clave de la base |
+   | Port | `5432` |
+   | Ignore SSL Issues | Activado |
+   | SSH Tunnel | Apagado |
+
+3. Cambiar el nombre de la credencial a `Supabase Patitas` y guardar.
+
+Comprobar: al guardar, n8n informa que la conexión funcionó.
+
+**Ignore SSL Issues** va activado porque Supabase firma su certificado con una autoridad propia y n8n 2.4.6 no tiene dónde cargarla. La conexión sigue cifrada, pero no comprueba la identidad del servidor; queda anotado para la fase de seguridad.
+
+La usan tres nodos del flujo: «Identificar al dueño», «Registrar la solicitud» y «Agendar la cita».
+
 ## Túnel
 
 No hay que instalar nada ni crear cuenta. El túnel corre como un contenedor de Docker y se maneja con un script:
 
 ```bash
 scripts/tunel.sh iniciar   # abre el túnel y configura n8n
-scripts/tunel.sh estado    # muestra la dirección pública
+scripts/tunel.sh estado    # dice si el túnel está abierto y muestra su dirección
 scripts/tunel.sh apagar    # cierra el túnel
 ```
 
 Lo que conviene saber:
 
-- La primera vez descarga la imagen del túnel.
+- La primera vez descarga la imagen del túnel, `cloudflare/cloudflared:2026.12.0`. La versión es fija; para cambiarla, ver [scripts/README.md](../scripts/README.md).
 - Cada arranque entrega una dirección nueva. El script la guarda en `.env` y reinicia n8n.
-- Mientras el túnel esté abierto, n8n es visible desde internet, protegido por su inicio de sesión. Se abre solo cuando se necesita Telegram.
+- Mientras el túnel esté abierto, todo n8n es visible desde internet, no solo los webhooks: el editor y la API quedan protegidos por el inicio de sesión de n8n. Se abre solo cuando se necesita Telegram y se cierra al terminar con `scripts/tunel.sh apagar`.
+- `estado` responde `Túnel activo` solo si el contenedor del túnel está corriendo.
 
 Si la dirección cambiante llega a ser un problema el día de la demostración, la alternativa es un servicio con dirección fija, como ngrok. Requiere crear una cuenta, y hay que revisar que su plan gratuito aún incluya dirección fija.
 
@@ -166,4 +193,5 @@ Las herramientas, las frases de prueba y el MCP Inspector están en [mcp/README.
 - [ ] El bot de Telegram existe y su token está en `.env` y en la credencial **Telegram API** de n8n.
 - [ ] El autor le envió un mensaje al bot.
 - [ ] n8n tiene la credencial del modelo de lenguaje (Groq o Google Gemini).
+- [ ] n8n tiene la credencial de Postgres `Supabase Patitas` y su prueba de conexión pasa.
 - [ ] Claude Desktop muestra el servidor `clinica-patitas` y responde la pregunta de las vacunas vencidas.
