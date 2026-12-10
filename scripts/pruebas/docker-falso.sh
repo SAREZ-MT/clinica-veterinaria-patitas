@@ -9,6 +9,8 @@
 #   registros             lo que imprime «docker compose ... logs tunel»
 #   contenedor            estado del contenedor del túnel: «running» o «exited».
 #                         Si el archivo no existe, el contenedor no existe.
+#                         «docker compose ... rm tunel» borra este archivo y el de
+#                         registros, como Docker borra el contenedor con sus registros.
 #   falla                 subcomando de Compose que debe fallar, por ejemplo «rm»
 #   env-al-reiniciar-n8n  copia del archivo de entorno de la prueba, tomada en el
 #                         momento en que se reinicia n8n (lo escribe este sustituto)
@@ -74,7 +76,11 @@ listar_contenedor() {
 }
 
 case "$subcomando $servicio" in
-  "up tunel" | "rm tunel")
+  "up tunel")
+    ;;
+  "rm tunel")
+    # Como en Docker: al borrar el contenedor desaparecen también sus registros.
+    rm -f "$PRUEBA_DIR/contenedor" "$PRUEBA_DIR/registros"
     ;;
   "up n8n")
     # Deja constancia de qué dirección tenía guardada el archivo al reiniciar n8n.

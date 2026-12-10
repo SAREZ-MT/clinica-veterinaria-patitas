@@ -50,6 +50,35 @@ leer_url_tunel() {
     | tail -n 1 || true
 }
 
+# Termina «iniciar» cuando el túnel no entregó su dirección: muestra el motivo,
+# borra el contenedor del túnel y sale con código 1. No toca el archivo .env ni
+# n8n, así que no queda un túnel abierto que n8n no esté usando.
+terminar_sin_direccion() {
+  # El motivo está en los registros. Se leen antes de borrar el contenedor,
+  # porque se borran con él.
+  local ultimos
+  ultimos="$(docker compose --profile tunel logs --no-color tunel 2>&1 | tail -n 10 || true)"
+
+  echo "No se obtuvo la dirección del túnel. Últimos renglones de sus registros:" >&2
+  printf '%s\n' "${ultimos:-(el túnel no escribió nada)}" | sed 's/^/    /' >&2
+
+  # Cloudflare limita cuántos túneles rápidos se piden en poco tiempo.
+  case "$ultimos" in
+    *"status 429"*)
+      echo "Cloudflare se negó a crear el túnel porque recibió demasiadas solicitudes (error 429)." >&2
+      echo "Espere unos minutos y repita: scripts/tunel.sh iniciar" >&2
+      ;;
+  esac
+
+  if docker compose --profile tunel rm --stop --force tunel; then
+    echo "El contenedor del túnel se detuvo y se borró. La dirección guardada y n8n no cambiaron." >&2
+  else
+    echo "No se pudo detener el túnel: n8n puede seguir visible desde internet." >&2
+    echo "Ciérrelo con: scripts/tunel.sh apagar" >&2
+  fi
+  exit 1
+}
+
 iniciar() {
   # Se recrea el contenedor para que sus registros solo tengan la dirección nueva.
   docker compose --profile tunel up -d --force-recreate tunel
@@ -62,8 +91,7 @@ iniciar() {
   done
 
   if [ -z "$url" ]; then
-    echo "No se obtuvo la dirección del túnel. Revise: docker compose --profile tunel logs tunel" >&2
-    exit 1
+    terminar_sin_direccion
   fi
 
   guardar_webhook_url "${url}/"
@@ -89,16 +117,18 @@ apagar() {
   echo "Túnel cerrado. n8n vuelve a ser solo local: ${URL_LOCAL}"
 }
 
-# Indica si el contenedor del túnel está corriendo. Los registros no sirven para
-# saberlo: se conservan después de que el contenedor se detiene.
-tunel_corriendo() {
-  local contenedores
-  contenedores="$(docker compose --profile tunel ps --status running --quiet tunel 2>/dev/null || true)"
-  [ -n "$contenedores" ]
-}
-
 estado() {
-  if ! tunel_corriendo; then
+  # Se le pregunta a Docker si el contenedor del túnel está corriendo. Los
+  # registros no sirven para saberlo: se conservan después de que se detiene.
+  local contenedores
+  if ! contenedores="$(docker compose --profile tunel ps --status running --quiet tunel 2>/dev/null)"; then
+    # Sin respuesta de Docker no se puede decir que no hay túnel.
+    echo "No se pudo consultar a Docker: no se sabe si hay un túnel activo." >&2
+    echo "Compruebe que Docker esté en ejecución. Para ver el motivo: docker compose --profile tunel ps tunel" >&2
+    exit 1
+  fi
+
+  if [ -z "$contenedores" ]; then
     echo "No hay túnel activo."
     return
   fi

@@ -7,6 +7,7 @@ Mientras el túnel está abierto queda publicado **todo n8n**, no solo los webho
 | Contenido | Estado |
 |---|---|
 | Los cuatro arreglos de la revisión (dirección, estado, apagado, versión) | Hechos y con pruebas automáticas |
+| Las correcciones de la primera ejecución real (motivo del fallo, cierre del túnel, `estado` sin Docker) | Hechas y con pruebas automáticas |
 | Publicar solo las rutas de webhook | Evaluado; no se implementa |
 | Comprobación con el túnel abierto | Pendiente: la ejecuta el autor ([lista](#pendiente-con-el-túnel-abierto)) |
 
@@ -36,17 +37,40 @@ Requisitos: Docker en ejecución y el archivo `.env` de la raíz ([guía de conf
 
 | Comando | Qué hace, en orden | Si algo falla |
 |---|---|---|
-| `iniciar` | Recrea el contenedor del túnel, espera hasta un minuto la dirección asignada, la guarda en `.env` y reinicia n8n | Sin dirección asignada termina con código 1 y no toca `.env` ni n8n. `apagar` borra el contenedor que quedó |
+| `iniciar` | Recrea el contenedor del túnel, espera hasta un minuto la dirección asignada, la guarda en `.env` y reinicia n8n | Sin dirección asignada muestra el motivo, detiene y borra el contenedor del túnel y termina con código 1. No toca `.env` ni n8n ([detalle](#cuando-iniciar-no-obtiene-la-dirección)) |
 | `apagar` | Guarda la dirección local en `.env`, detiene y borra el contenedor del túnel y reinicia n8n | `.env` ya tiene la dirección local. Se repite el comando |
-| `estado` | Pregunta a Docker si el contenedor del túnel corre y lee su dirección | No cambia nada |
+| `estado` | Pregunta a Docker si el contenedor del túnel corre y lee su dirección | No cambia nada. Si Docker no responde, lo dice y termina con código 1 |
 
-`estado` responde una de tres cosas:
+`estado` responde una de cuatro cosas. Las tres primeras terminan con código 0:
 
 | Situación | Respuesta |
 |---|---|
 | El contenedor corre y anunció su dirección | `Túnel activo: https://….trycloudflare.com` |
 | El contenedor corre, pero no ha anunciado dirección | `El contenedor del túnel está corriendo, pero todavía no tiene una dirección asignada.` |
 | El contenedor está detenido o no existe | `No hay túnel activo.` |
+| Docker no responde | `No se pudo consultar a Docker: no se sabe si hay un túnel activo.`, con código 1 |
+
+### Cuando `iniciar` no obtiene la dirección
+
+`iniciar` espera hasta un minuto. Si la dirección no llega:
+
+1. Muestra los últimos 10 renglones de los registros del túnel: ahí está el motivo.
+2. Si entre ellos aparece `status 429`, explica que Cloudflare se negó a crear el túnel por demasiadas solicitudes y pide esperar unos minutos.
+3. Detiene y borra el contenedor del túnel, para que no quede un túnel abierto que n8n no esté usando.
+4. Termina con código 1. `.env` y n8n quedan como estaban.
+
+En la primera ejecución real, el 2026-12-10, Cloudflare respondió 429 y el script de entonces solo pedía revisar los registros. Con esos mismos registros ahora muestra lo siguiente, entre los avisos de Docker. El primer renglón, el aviso de Cloudflare sobre los túneles sin cuenta, se omite aquí por su longitud:
+
+```text
+No se obtuvo la dirección del túnel. Últimos renglones de sus registros:
+    tunel-1  | 2026-12-10T21:40:12Z INF Requesting new quick Tunnel on trycloudflare.com...
+    tunel-1  | quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed
+Cloudflare se negó a crear el túnel porque recibió demasiadas solicitudes (error 429).
+Espere unos minutos y repita: scripts/tunel.sh iniciar
+El contenedor del túnel se detuvo y se borró. La dirección guardada y n8n no cambiaron.
+```
+
+Si el contenedor no se puede borrar, el script avisa que n8n puede seguir visible desde internet y pide cerrarlo con `scripts/tunel.sh apagar`.
 
 ## Exposición: el túnel publica todo n8n
 
@@ -102,13 +126,18 @@ El comando no necesita Docker ni red y no abre ningún túnel. Copia `tunel.sh` 
 | Prueba | Qué comprueba | Punto de la revisión |
 |---|---|---|
 | `iniciar`: guarda la dirección asignada y reinicia n8n | Salida, `.env` y orden de las llamadas a Docker | Comportamiento que ya existía |
-| `iniciar`: descarta la dirección del servicio de Cloudflare | Con solo el mensaje de error termina con código 1 y no toca `.env` ni n8n | 1 |
+| `iniciar`: descarta la dirección del servicio de Cloudflare | Con solo el mensaje de error muestra los renglones de los registros, borra el túnel, termina con código 1 y no toca `.env` ni n8n | 1 |
+| `iniciar`: con dos direcciones anunciadas, toma la más reciente | Salida, `.env` y la dirección con que se reinicia n8n | 1 |
+| `iniciar`: explica el rechazo de Cloudflare por demasiadas solicitudes y borra el túnel | Con un 429 en los registros: el mensaje completo, el borrado del contenedor, `.env` intacto y código 1 | Primera ejecución real |
+| `iniciar`: de unos registros largos muestra solo los últimos diez renglones | El motivo son los últimos renglones, no los registros enteros | Primera ejecución real |
+| `iniciar`: si no puede borrar el túnel, avisa que puede seguir abierto | Si Docker falla al borrar: el aviso, `.env` intacto y código 1 | Primera ejecución real |
 | `apagar`: deja la dirección local y reinicia n8n | Salida, `.env` y orden de las llamadas a Docker | Comportamiento que ya existía |
 | `apagar`: restaura la dirección local antes de detener el túnel | Si Docker falla, `.env` ya tiene la dirección local | 3 |
 | `estado`: sin nada corriendo, no hay túnel activo | Salida y que no cambia nada | Comportamiento que ya existía |
 | `estado`: con el túnel corriendo, muestra su dirección | Salida y que no cambia nada | Comportamiento que ya existía |
 | `estado`: con el contenedor detenido, no hay túnel activo | Los registros de un contenedor detenido no cuentan | 2 |
 | `estado`: no toma por túnel la dirección del servicio de Cloudflare | Contenedor corriendo y solo el mensaje de error | 1 |
+| `estado`: si Docker no responde, lo dice y termina con error | No dice que no hay túnel; código 1 y nada cambia | Primera ejecución real |
 | `docker-compose.yml`: la imagen del túnel tiene una versión exacta | Etiqueta de tres números, no `latest` | 4 |
 
 El punto 5, publicar solo las rutas de webhook, no cambia el comportamiento: queda como evaluación en este documento y no tiene prueba.
@@ -116,13 +145,13 @@ El punto 5, publicar solo las rutas de webhook, no cambia el comportamiento: que
 | Archivo de `pruebas/` | Qué contiene |
 |---|---|
 | `ejecutar.sh` | Las pruebas y el guion que las ejecuta |
-| `docker-falso.sh` | Sustituto de `docker`: anota las llamadas y responde según el escenario |
+| `docker-falso.sh` | Sustituto de `docker`: anota las llamadas y responde según el escenario. Al borrar el túnel borra también sus registros, como Docker |
 | `sleep-falso.sh` | Sustituto de `sleep`: no espera |
-| `registros/` | Lo que escribe cloudflared cuando crea el túnel y cuando falla |
+| `registros/` | Lo que escribe cloudflared cuando crea el túnel, cuando lo anuncia dos veces y cuando falla |
 
 ### Pendiente con el túnel abierto
 
-Las pruebas usan sustitutos. Los archivos de `registros/` se armaron a partir del código fuente de cloudflared 2026.12.0, no de un túnel real. El script también se ejecutó contra Docker Compose 5.6.1 en un proyecto desechable, con un servicio `tunel` que solo imprimía esos registros. Falta comprobar con cloudflared y Telegram reales:
+Las pruebas usan sustitutos. Los archivos de `registros/` se armaron a partir del código fuente de cloudflared 2026.12.0, no de un túnel real; la excepción son los dos últimos renglones de `demasiadas-solicitudes.txt`, que vienen de la primera ejecución real (2026-12-10), en la que Cloudflare respondió 429 y no hubo túnel. El script también se ejecutó contra Docker Compose 5.6.1 en un proyecto desechable, con un servicio `tunel` que solo imprimía esos registros; así se vieron también el fallo por 429, con el borrado del contenedor, y `estado` sin acceso a Docker. Falta comprobar con cloudflared y Telegram reales:
 
 - [ ] `scripts/tunel.sh iniciar` muestra una dirección `https://….trycloudflare.com` y el bot responde.
 - [ ] `scripts/tunel.sh estado` muestra esa misma dirección.
@@ -135,6 +164,9 @@ Las pruebas usan sustitutos. Los archivos de `registros/` se armaron a partir de
 |---|---|
 | Solo vale la dirección que cloudflared anuncia sola en un renglón de su recuadro | La dirección del servicio de Cloudflare (`https://api.trycloudflare.com/tunnel`) termina igual y aparece en los mensajes de error. Tomarla dejaba a n8n con una dirección que no es la suya |
 | `estado` pregunta a Docker si el contenedor corre | Los registros se conservan cuando el contenedor se detiene, y con ellos la dirección vieja |
+| `estado` termina con error si Docker no responde | Sin respuesta no se sabe si hay túnel. Decir `No hay túnel activo.` sería afirmar algo que no se comprobó |
+| Sin dirección, `iniciar` muestra los últimos renglones de los registros | En la primera ejecución real el motivo (un 429 de Cloudflare) estaba en los registros y el script solo decía dónde buscarlo |
+| Sin dirección, `iniciar` borra el contenedor del túnel | Un túnel que sí abrió pero cuya dirección no se reconoció dejaría n8n publicado sin que nadie lo sepa. Los renglones se muestran antes porque los registros se borran con el contenedor |
 | `apagar` guarda primero la dirección local | Si un paso posterior falla, `.env` no queda con la dirección pública |
 | La imagen del túnel lleva una versión exacta | `latest` cambia sin aviso y el script depende del formato de los registros |
 | `ARCHIVO_ENV` indica qué archivo se escribe; por omisión, `.env` | Las pruebas usan un archivo temporal. Docker Compose lee siempre `.env`, así que fuera de las pruebas no se cambia |
@@ -144,5 +176,7 @@ Las pruebas usan sustitutos. Los archivos de `registros/` se armaron a partir de
 - **Todo n8n queda publicado.** Ver [Exposición](#exposición-el-túnel-publica-todo-n8n).
 - **La dirección cambia en cada arranque.** Si el bot no responde después de `iniciar`, se desactiva y se vuelve a activar el flujo en n8n para que registre el webhook con la dirección nueva.
 - **Sin garantía de disponibilidad.** Cloudflare ofrece los túneles rápidos para pruebas, y limita cada uno a 200 solicitudes simultáneas.
-- **`iniciar` sin dirección deja el contenedor creado.** `apagar` lo borra.
+- **Cloudflare limita cuántos túneles rápidos se piden en poco tiempo.** Al pasarse responde 429 y no crea el túnel. El script lo explica, pero no reintenta: hay que esperar unos minutos.
+- **`iniciar` espera el minuto completo** aunque el contenedor del túnel ya haya terminado con error.
+- **Al fallar `iniciar`, los registros del túnel se borran con su contenedor.** Quedan los 10 renglones que mostró el script.
 - **Formato de los registros.** El script reconoce el anuncio de cloudflared 2026.12.0. Otra versión puede escribirlo distinto.

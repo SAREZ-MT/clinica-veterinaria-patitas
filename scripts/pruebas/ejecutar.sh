@@ -28,6 +28,16 @@ COMPOSE="$DIR_REPO/docker-compose.yml"
 URL_LOCAL="http://localhost:5678/"
 # Dirección de ejemplo: la que anuncia registros/tunel-creado.txt.
 URL_TUNEL="https://clinica-patitas-prueba-uno.trycloudflare.com"
+# La más reciente de las dos que anuncia registros/dos-anuncios.txt.
+URL_TUNEL_RECIENTE="https://clinica-patitas-prueba-dos.trycloudflare.com"
+
+# Lo que «iniciar» escribe cuando se queda sin dirección: antes y después de los
+# renglones de los registros, y cuando Cloudflare responde 429.
+SIN_DIRECCION="No se obtuvo la dirección del túnel. Últimos renglones de sus registros:"
+TUNEL_BORRADO="El contenedor del túnel se detuvo y se borró. La dirección guardada y n8n no cambiaron."
+DEMASIADAS_SOLICITUDES="$(printf '%s\n' \
+  "Cloudflare se negó a crear el túnel porque recibió demasiadas solicitudes (error 429)." \
+  "Espere unos minutos y repita: scripts/tunel.sh iniciar")"
 
 # Estado de la prueba en curso.
 NOMBRE=""               # nombre que se muestra en la línea de resultado
@@ -97,6 +107,11 @@ escribir_env() {
 # Lo que cloudflared dejó escrito: un archivo de registros/, sin la extensión.
 usar_registros() {
   cp "$DIR_PRUEBAS/registros/$1.txt" "$CASO/escenario/registros"
+}
+
+# Los renglones de un archivo de registros/, con la sangría con que los muestra el script.
+renglones_de() {
+  sed 's/^/    /' "$DIR_PRUEBAS/registros/$1.txt"
 }
 
 # Estado del contenedor del túnel: «running» o «exited».
@@ -253,6 +268,8 @@ terminar_prueba() {
 # con el prefijo que añade «docker compose logs». Se armaron a partir de su
 # código fuente (cmd/cloudflared/tunnel/quick_tunnel.go y
 # cmd/cloudflared/cliutil/logger.go): no son capturas de un túnel real.
+# La excepción es demasiadas-solicitudes.txt: sus dos últimos renglones son los
+# que dejó cloudflared en la primera ejecución real, el 2026-12-10.
 
 # Comportamiento que ya existía: «iniciar» guarda la dirección pública y reinicia n8n.
 empezar_prueba "iniciar: guarda la dirección asignada y reinicia n8n"
@@ -289,13 +306,116 @@ ejecutar_tunel iniciar
 
 comprobar_igual "termina con código 1" "1" "$CODIGO"
 comprobar_igual "no anuncia ningún túnel" "" "$SALIDA"
-comprobar_igual "explica que no obtuvo la dirección" \
-  "No se obtuvo la dirección del túnel. Revise: docker compose --profile tunel logs tunel" \
+comprobar_igual "muestra como motivo los renglones de los registros, sin hablar de solicitudes" \
+  "$(printf '%s\n' "$SIN_DIRECCION" "$(renglones_de error-del-servicio)" "$TUNEL_BORRADO")" \
   "$ERRORES"
 comprobar_igual "deja el archivo de entorno como estaba" \
   "$(env_inicial "$URL_LOCAL")" "$(cat "$ARCHIVO_ENV_PRUEBA")"
-comprobar_igual "levanta el túnel pero no reinicia n8n" \
-  "compose --profile tunel up -d --force-recreate tunel" "$(cambios_en_docker)"
+comprobar_igual "levanta el túnel y después lo borra" \
+  "$(printf '%s\n' \
+    "compose --profile tunel up -d --force-recreate tunel" \
+    "compose --profile tunel rm --stop --force tunel")" \
+  "$(cambios_en_docker)"
+comprobar_igual "no reinicia n8n" "(n8n no se reinició)" "$(direccion_al_reiniciar_n8n)"
+comprobar_que_no_crea_otro_env
+terminar_prueba
+
+# Los registros de un contenedor que arrancó dos veces conservan los dos
+# anuncios: la dirección del túnel es la del más reciente.
+empezar_prueba "iniciar: con dos direcciones anunciadas, toma la más reciente"
+usar_registros dos-anuncios
+
+ejecutar_tunel iniciar
+
+comprobar_igual "termina con código 0" "0" "$CODIGO"
+comprobar_igual "anuncia la dirección más reciente" \
+  "$(printf '%s\n' \
+    "Túnel activo: $URL_TUNEL_RECIENTE" \
+    "Si el bot no responde, desactive y vuelva a activar el flujo en n8n" \
+    "para que registre el webhook con la dirección nueva.")" \
+  "$SALIDA"
+comprobar_igual "no escribe errores" "" "$ERRORES"
+comprobar_igual "guarda la dirección más reciente y conserva las demás líneas" \
+  "$(env_guardado "$URL_TUNEL_RECIENTE/")" "$(cat "$ARCHIVO_ENV_PRUEBA")"
+comprobar_igual "levanta el túnel y después reinicia n8n" \
+  "$(printf '%s\n' \
+    "compose --profile tunel up -d --force-recreate tunel" \
+    "compose up -d n8n")" \
+  "$(cambios_en_docker)"
+comprobar_igual "n8n se reinicia con la dirección más reciente ya guardada" \
+  "WEBHOOK_URL=$URL_TUNEL_RECIENTE/" "$(direccion_al_reiniciar_n8n)"
+comprobar_que_no_crea_otro_env
+terminar_prueba
+
+# Primera ejecución real: Cloudflare respondió 429, el contenedor terminó y el
+# script solo decía que revisaran los registros.
+empezar_prueba "iniciar: explica el rechazo de Cloudflare por demasiadas solicitudes y borra el túnel"
+usar_registros demasiadas-solicitudes
+contenedor_del_tunel exited
+
+ejecutar_tunel iniciar
+
+comprobar_igual "termina con código 1" "1" "$CODIGO"
+comprobar_igual "no anuncia ningún túnel" "" "$SALIDA"
+comprobar_igual "muestra los renglones de los registros, explica el 429 y pide esperar" \
+  "$(printf '%s\n' "$SIN_DIRECCION" "$(renglones_de demasiadas-solicitudes)" "$DEMASIADAS_SOLICITUDES" "$TUNEL_BORRADO")" \
+  "$ERRORES"
+comprobar_igual "deja el archivo de entorno como estaba" \
+  "$(env_inicial "$URL_LOCAL")" "$(cat "$ARCHIVO_ENV_PRUEBA")"
+comprobar_igual "levanta el túnel y después lo borra" \
+  "$(printf '%s\n' \
+    "compose --profile tunel up -d --force-recreate tunel" \
+    "compose --profile tunel rm --stop --force tunel")" \
+  "$(cambios_en_docker)"
+comprobar_igual "no reinicia n8n" "(n8n no se reinició)" "$(direccion_al_reiniciar_n8n)"
+comprobar_que_no_crea_otro_env
+terminar_prueba
+
+# El motivo son los últimos renglones, no los registros enteros.
+empezar_prueba "iniciar: de unos registros largos muestra solo los últimos diez renglones"
+# Doce renglones numerados y, al final, el del error: trece en total.
+{
+  for numero in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    echo "tunel-1  | 2026-12-10T15:04:01Z INF renglón $numero"
+  done
+  tail -n 1 "$DIR_PRUEBAS/registros/error-del-servicio.txt"
+} > "$CASO/escenario/registros"
+
+ejecutar_tunel iniciar
+
+comprobar_igual "termina con código 1" "1" "$CODIGO"
+comprobar_igual "muestra del renglón 4 al del error" \
+  "$(printf '%s\n' \
+    "$SIN_DIRECCION" \
+    "$(for numero in 4 5 6 7 8 9 10 11 12; do echo "    tunel-1  | 2026-12-10T15:04:01Z INF renglón $numero"; done)" \
+    "$(renglones_de error-del-servicio | tail -n 1)" \
+    "$TUNEL_BORRADO")" \
+  "$ERRORES"
+terminar_prueba
+
+# Si el túnel no se puede borrar, puede quedar abierto sin que n8n lo use.
+empezar_prueba "iniciar: si no puede borrar el túnel, avisa que puede seguir abierto"
+docker_falla_en rm
+
+ejecutar_tunel iniciar
+
+comprobar_igual "termina con código 1" "1" "$CODIGO"
+comprobar_igual "no anuncia ningún túnel" "" "$SALIDA"
+comprobar_igual "dice que no hay registros y cómo cerrar el túnel" \
+  "$(printf '%s\n' \
+    "$SIN_DIRECCION" \
+    "    (el túnel no escribió nada)" \
+    "No se pudo detener el túnel: n8n puede seguir visible desde internet." \
+    "Ciérrelo con: scripts/tunel.sh apagar")" \
+  "$ERRORES"
+comprobar_igual "deja el archivo de entorno como estaba" \
+  "$(env_inicial "$URL_LOCAL")" "$(cat "$ARCHIVO_ENV_PRUEBA")"
+comprobar_igual "levanta el túnel e intenta borrarlo" \
+  "$(printf '%s\n' \
+    "compose --profile tunel up -d --force-recreate tunel" \
+    "compose --profile tunel rm --stop --force tunel")" \
+  "$(cambios_en_docker)"
+comprobar_igual "no reinicia n8n" "(n8n no se reinició)" "$(direccion_al_reiniciar_n8n)"
 comprobar_que_no_crea_otro_env
 terminar_prueba
 
@@ -402,6 +522,28 @@ comprobar_igual "avisa que el túnel aún no tiene dirección" \
 comprobar_igual "deja el archivo de entorno como estaba" \
   "$(env_inicial "$URL_LOCAL")" "$(cat "$ARCHIVO_ENV_PRUEBA")"
 comprobar_que_estado_solo_consulta
+terminar_prueba
+
+# Si Docker no responde no se sabe si hay túnel: no se puede decir que no lo hay.
+empezar_prueba "estado: si Docker no responde, lo dice y termina con error"
+escribir_env "$URL_TUNEL/"
+usar_registros tunel-creado
+contenedor_del_tunel running
+docker_falla_en ps
+
+ejecutar_tunel estado
+
+comprobar_igual "termina con código 1" "1" "$CODIGO"
+comprobar_igual "no dice que hay túnel ni que no lo hay" "" "$SALIDA"
+comprobar_igual "explica que no pudo consultar a Docker" \
+  "$(printf '%s\n' \
+    "No se pudo consultar a Docker: no se sabe si hay un túnel activo." \
+    "Compruebe que Docker esté en ejecución. Para ver el motivo: docker compose --profile tunel ps tunel")" \
+  "$ERRORES"
+comprobar_igual "deja el archivo de entorno como estaba" \
+  "$(env_inicial "$URL_TUNEL/")" "$(cat "$ARCHIVO_ENV_PRUEBA")"
+comprobar_igual "no levanta ni borra contenedores" "" "$(cambios_en_docker)"
+comprobar_que_no_crea_otro_env
 terminar_prueba
 
 # Punto 4: la imagen del túnel tiene una versión exacta, no «latest».
