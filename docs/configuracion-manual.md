@@ -8,38 +8,30 @@ Estos pasos necesitan cuentas personales, así que solo puede hacerlos el autor.
 
 | Orden | Paso | Se necesita para |
 |---|---|---|
-| 1 | [GitHub](#github): iniciar sesión y crear el repositorio | Subir los avances |
+| 1 | [GitHub](#github): crear el repositorio vacío y subir el trabajo | Subir los avances |
 | 2 | [Variables de entorno](#variables-de-entorno): crear el archivo `.env` | Fase 2 |
 | 3 | [Supabase](#supabase): crear el proyecto y copiar la conexión | Fase 2 |
-| 4 | [Bot de Telegram](#bot-de-telegram): crear el bot y guardar el token | Fase 4 |
-| 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje) | Fase 5 |
+| 4 | [Bot de Telegram](#bot-de-telegram): crear el bot y pegar el token en `.env` | Fase 4 |
+| 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje): ya existe en n8n | Fase 5 |
 | — | [Túnel](#túnel) y [Claude Desktop](#claude-desktop): no requieren nada todavía | Fases 3 y 4 |
 
 ## GitHub
 
-1. Iniciar sesión desde la terminal:
-
-   ```bash
-   gh auth login
-   ```
-
-   Elegir `GitHub.com`, protocolo `HTTPS` y autenticación por navegador.
-2. Comprobar:
-
-   ```bash
-   gh auth status
-   ```
-
-3. Decidir si el repositorio será privado (con el docente como colaborador) o público.
-4. Crear el repositorio y subir el trabajo. Antes hay que integrar la rama de trabajo en `main`:
+1. Entrar a <https://github.com/new>.
+2. Escribir el nombre del repositorio, por ejemplo `clinica-veterinaria-patitas`.
+3. Elegir si será privado (con el docente como colaborador) o público.
+4. Dejar **sin marcar** las opciones de agregar README, `.gitignore` y licencia. El repositorio debe quedar vacío para que el primer envío no sea rechazado.
+5. Crear el repositorio y copiar su dirección (HTTPS o SSH, la que se use normalmente en el equipo).
+6. Conectar el repositorio local y subir el trabajo. Antes hay que integrar la rama de trabajo en `main`:
 
    ```bash
    git switch main
    git merge feat/setup-avance-1
-   gh repo create clinica-veterinaria-patitas --private --source=. --remote=origin --push
+   git remote add origin <dirección-del-repositorio>
+   git push -u origin main
    ```
 
-   Para un repositorio público se cambia `--private` por `--public`.
+Comprobar: al recargar la página del repositorio en GitHub deben verse el README y las carpetas.
 
 ## Variables de entorno
 
@@ -51,10 +43,15 @@ Crear en la raíz del repositorio un archivo llamado `.env` con este contenido:
 WEBHOOK_URL=http://localhost:5678/
 
 # Conexión a Supabase (Session pooler). La usan el servidor MCP y los scripts de datos.
-DATABASE_URL=postgresql://postgres.<ref-del-proyecto>:<contraseña>@<host-del-pooler>:5432/postgres
+DATABASE_URL=
+
+# Token del bot de Telegram, el que entrega @BotFather.
+TELEGRAM_BOT_TOKEN=
 ```
 
-El token del bot de Telegram y la clave del modelo **no** van en este archivo: se guardan como credenciales cifradas dentro de n8n.
+Cada valor se pega justo después del signo `=`, sin espacios ni comillas.
+
+La clave del modelo de lenguaje no va en este archivo: ya existe como credencial cifrada dentro de n8n.
 
 Comprobar que Git lo ignora. El comando debe responder `.env`:
 
@@ -90,16 +87,16 @@ psql "$DATABASE_URL" -c "select now();"
 3. Escribir el nombre visible del bot, por ejemplo `Clínica Patitas`.
 4. Escribir el nombre de usuario. Debe ser único y terminar en `bot`, por ejemplo `patitas_cali_bot`.
 5. BotFather responde con el **token**. Es una clave: no se comparte.
-6. En n8n (<http://localhost:5678>), crear una credencial de tipo **Telegram API** y pegar el token en *Access Token*.
+6. Pegar el token en `.env` como valor de `TELEGRAM_BOT_TOKEN`. En la fase 4 se carga desde ahí como credencial de n8n.
 7. Enviar cualquier mensaje al bot recién creado. Telegram solo deja que un bot le escriba a quien ya le habló, y ese chat servirá también como «personal de la clínica» para los avisos.
 
-Comprobar: al guardar la credencial, n8n debe indicar que la conexión fue exitosa.
+Comprobar: el bot aparece en Telegram al buscarlo por su nombre de usuario.
 
 ## Clave del modelo de lenguaje
 
-Antes de crear nada, revisar en n8n si ya existe una credencial de un modelo usada en el curso: los datos de n8n se conservaron, así que puede servir la misma.
+El n8n del curso ya tiene una credencial de Google Gemini, así que en principio no hay que crear nada. Se comprueba en la fase 5, al conectar el agente.
 
-Si no existe, cualquiera de estas dos opciones tiene nivel gratuito. Conviene confirmar en la página del proveedor que la clave no quede asociada a un medio de pago.
+Solo si esa clave ya no funciona, cualquiera de estas dos opciones tiene nivel gratuito. Conviene confirmar en la página del proveedor que la clave no quede asociada a un medio de pago.
 
 | Opción | Dónde se crea la clave | Credencial en n8n |
 |---|---|---|
@@ -138,10 +135,9 @@ Ya está instalado. En la fase 3 se agrega el servidor MCP al archivo de configu
 
 ## Lista de chequeo
 
-- [ ] `gh auth status` muestra la sesión iniciada.
 - [ ] El repositorio existe en GitHub y tiene el trabajo subido.
 - [ ] El archivo `.env` existe y Git lo ignora.
 - [ ] `psql` se conecta a Supabase con `DATABASE_URL`.
-- [ ] El bot de Telegram existe y su token está guardado en n8n.
+- [ ] El bot de Telegram existe y su token está en `.env`.
 - [ ] El autor le envió un mensaje al bot.
-- [ ] La clave del modelo está guardada en n8n.
+- [ ] La credencial de Google Gemini de n8n sigue funcionando.

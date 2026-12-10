@@ -68,7 +68,7 @@ Hecho cuando:
 | Datos de prueba, 30 mascotas o más | `datos/datos-de-prueba.sql` |
 | Documentación del esquema | `datos/README.md` |
 
-Necesita del autor: proyecto de Supabase y `DATABASE_URL` en `.env`.
+El esquema se desarrolla y se prueba sobre una base PostgreSQL local y desechable, así que no depende de Supabase para avanzar. Necesita del autor, para cargarlo en la base real: proyecto de Supabase y `DATABASE_URL` en `.env`.
 
 Hecho cuando:
 
@@ -101,7 +101,7 @@ Hecho cuando:
 
 Entregable: `automatizacion/flujos/solicitudes.json`.
 
-Necesita del autor: el bot de Telegram y su token guardado en n8n.
+Necesita del autor: el bot de Telegram y su token en `.env`.
 
 Antes de abrir el túnel por primera vez se corrigen los puntos que dejó la revisión de `scripts/tunel.sh` y `docker-compose.yml`:
 
@@ -132,7 +132,7 @@ Hecho cuando:
 | Esquema de la salida | `agente/esquema-salida.json` |
 | Bitácora de decisiones y resultados sobre los datos de prueba | `agente/` |
 
-Necesita del autor: la clave del modelo de lenguaje guardada en n8n.
+Necesita del autor: nada en principio; el n8n del curso ya tiene una credencial de Google Gemini.
 
 Hecho cuando:
 
