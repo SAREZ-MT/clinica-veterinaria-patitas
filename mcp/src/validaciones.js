@@ -27,6 +27,14 @@ export const fecha = z
   })
   .refine(existeEnElCalendario, "Esa fecha no existe en el calendario.");
 
+export const hora = z
+  .string()
+  .trim()
+  .regex(
+    /^([01]\d|2[0-3]):[0-5]\d$/,
+    "La hora debe tener el formato HH:MM de 24 horas, por ejemplo 09:30.",
+  );
+
 export const mes = z
   .string()
   .trim()
@@ -39,6 +47,19 @@ export const termino = z
   .trim()
   .min(2, "Escriba al menos 2 caracteres para buscar.")
   .max(60, "El término de búsqueda admite hasta 60 caracteres.");
+
+export const motivo = z
+  .string()
+  .trim()
+  .min(3, "Describa el motivo de la cita con al menos 3 caracteres.")
+  .max(200, "El motivo de la cita admite hasta 200 caracteres.");
+
+// Se pasa a mayúsculas antes de comprobar la forma: «c-0012» vale como «C-0012».
+export const idCita = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^C-\d{4,}$/, "El identificador de la cita debe tener la forma C-0001.");
 
 export const mascota = z
   .string()

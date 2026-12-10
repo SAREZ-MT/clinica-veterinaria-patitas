@@ -5,8 +5,11 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { abrirServidor, RUTA_SERVIDOR } from "./apoyo.js";
 
-const CONSULTAS = [
+// Las siete herramientas del diseño: cinco de consulta y dos que modifican datos.
+const HERRAMIENTAS = [
+  "agendar_cita",
   "buscar_mascota",
+  "cancelar_cita",
   "disponibilidad",
   "historial_vacunas",
   "vacunas_proximas",
@@ -22,13 +25,13 @@ function arrancarCon(entorno) {
   });
 }
 
-test("publica las herramientas de consulta con su descripción y la de cada parámetro", async () => {
+test("publica las siete herramientas con su descripción y la de cada parámetro", async () => {
   const servidor = await abrirServidor();
   try {
     const herramientas = await servidor.herramientas();
-    for (const nombre of CONSULTAS) {
+    assert.deepEqual(herramientas.map((herramienta) => herramienta.name).sort(), HERRAMIENTAS);
+    for (const nombre of HERRAMIENTAS) {
       const herramienta = herramientas.find((candidata) => candidata.name === nombre);
-      assert.ok(herramienta, `falta la herramienta ${nombre}`);
       assert.ok(herramienta.description.length >= 40, `${nombre} necesita una descripción clara`);
       for (const [parametro, esquema] of Object.entries(herramienta.inputSchema.properties ?? {})) {
         assert.ok(esquema.description, `${nombre}.${parametro} necesita una descripción`);

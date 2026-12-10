@@ -8,12 +8,21 @@
 const TELEFONO_FINAL = `(select case when length(digitos) > 4 then right(digitos, 4) end
             from regexp_replace(coalesce(d.telefono, ''), '[^0-9]', '', 'g') as digitos)`;
 
+// Citas que la mascota tiene por delante, en una sola línea: «C-0012 (2026-12-21 10:00), ...».
+// Con ellas el personal conoce el identificador que pide cancelar_cita.
+const CITAS_PROGRAMADAS = `(select string_agg(
+                   c.id_cita || ' (' || to_char(c.fecha, 'YYYY-MM-DD') || ' ' || to_char(c.hora, 'HH24:MI') || ')',
+                   ', ' order by c.fecha, c.hora)
+            from citas c
+           where c.id_mascota = m.id_mascota and c.estado = 'programada' and c.fecha >= hoy())`;
+
 // Ficha de una mascota con el nombre de su dueño. No incluye documento ni dirección.
 const FICHA = `
   select m.id_mascota, m.nombre, m.especie, m.raza,
          to_char(m.fecha_nacimiento, 'YYYY-MM-DD') as fecha_nacimiento,
          d.nombre as dueno,
-         ${TELEFONO_FINAL} as telefono_final
+         ${TELEFONO_FINAL} as telefono_final,
+         ${CITAS_PROGRAMADAS} as citas_programadas
     from mascotas m
     join duenos d on d.id = m.dueno_id`;
 
@@ -81,6 +90,30 @@ export function horariosLibres(base, fecha) {
       order by 1`,
     [fecha],
   );
+}
+
+/**
+ * Reserva la cita con la función agendar_cita() de la base, que aplica todas las
+ * reglas y asigna el veterinario. Si una regla no se cumple, la base lanza el error.
+ */
+export async function agendarCita(base, { idMascota, fecha, hora, motivo }) {
+  const [cita] = await base.filas(
+    `select id_cita, veterinario, extract(isodow from $2::date)::int as dia_de_la_semana
+       from agendar_cita($1, $2::date, $3::time, $4, 'mcp')`,
+    [idMascota, fecha, hora, motivo],
+  );
+  return cita;
+}
+
+/** Cancela la cita con la función cancelar_cita() de la base y devuelve el horario que liberó. */
+export async function cancelarCita(base, idCita) {
+  const [cita] = await base.filas(
+    `select id_cita, to_char(fecha, 'YYYY-MM-DD') as fecha, to_char(hora, 'HH24:MI') as hora,
+            extract(isodow from fecha)::int as dia_de_la_semana
+       from cancelar_cita($1)`,
+    [idCita],
+  );
+  return cita;
 }
 
 export function dosisAplicadas(base, idMascota) {

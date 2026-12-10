@@ -1,23 +1,24 @@
 // historial_vacunas, vacunas_proximas y vacunas_vencidas.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
-import { abrirBase, abrirServidor, elementos, fechaDesdeHoy } from "./apoyo.js";
+import { test } from "node:test";
+import { abrirBase, abrirServidor, elementos, fechaDesdeHoy, prepararYLimpiar } from "./apoyo.js";
 
 let base;
 let servidor;
 let hoy;
 
-before(async () => {
-  base = abrirBase();
-  servidor = await abrirServidor();
-  hoy = await fechaDesdeHoy(base, 0);
-});
-
-after(async () => {
-  await servidor?.cerrar();
-  await base?.cerrar();
-});
+prepararYLimpiar(
+  async () => {
+    base = abrirBase();
+    servidor = await abrirServidor();
+    hoy = await fechaDesdeHoy(base, 0);
+  },
+  async () => {
+    await servidor?.cerrar();
+    await base?.cerrar();
+  },
+);
 
 /** Dosis de la vista de próximas dosis que cumplen una condición, con la fecha como texto. */
 function dosisDeLaVista(condicion, valores = []) {

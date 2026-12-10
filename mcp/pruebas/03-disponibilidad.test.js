@@ -1,8 +1,15 @@
 // disponibilidad: horarios libres de un día y explicación cuando no hay ninguno.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
-import { abrirBase, abrirServidor, elementos, fechaDesdeHoy, lunesLibres } from "./apoyo.js";
+import { test } from "node:test";
+import {
+  abrirBase,
+  abrirServidor,
+  elementos,
+  fechaDesdeHoy,
+  lunesLibres,
+  prepararYLimpiar,
+} from "./apoyo.js";
 
 let base;
 let servidor;
@@ -10,21 +17,22 @@ let diaLibre;
 let diaConCitas;
 let diaLleno;
 
-before(async () => {
-  base = abrirBase();
-  servidor = await abrirServidor();
-  [diaLibre, diaConCitas, diaLleno] = await lunesLibres(base, 3);
+prepararYLimpiar(
+  async () => {
+    base = abrirBase();
+    servidor = await abrirServidor();
+    [diaLibre, diaConCitas, diaLleno] = await lunesLibres(base, 3);
 
-  const [{ activos }] = await base.filas(
-    "select count(*)::int as activos from veterinarios where activo",
-  );
-  assert.equal(activos, 2, "estas pruebas suponen dos veterinarios activos");
-});
-
-after(async () => {
-  await servidor?.cerrar();
-  await base?.cerrar();
-});
+    const [{ activos }] = await base.filas(
+      "select count(*)::int as activos from veterinarios where activo",
+    );
+    assert.equal(activos, 2, "estas pruebas suponen dos veterinarios activos");
+  },
+  async () => {
+    await servidor?.cerrar();
+    await base?.cerrar();
+  },
+);
 
 /** Reserva una cita directamente en la base, sin pasar por el servidor MCP. */
 function reservar(mascota, fecha, hora) {

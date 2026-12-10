@@ -2,6 +2,7 @@
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
@@ -41,6 +42,27 @@ export async function abrirServidor(entorno = {}) {
     registro: () => registro,
     cerrar: () => cliente.close(),
   };
+}
+
+/**
+ * Registra lo que un archivo de pruebas abre antes de empezar y cierra al terminar.
+ *
+ * La limpieza espera siempre a que la preparación termine. Node no lo garantiza:
+ * cuando un filtro (--test-name-pattern) deja un archivo sin pruebas, ejecuta
+ * «after» sin esperar a un «before» asíncrono; lo que este abre después quedaría
+ * abierto y la ejecución no terminaría nunca.
+ *
+ * @param {() => Promise<void>} preparar
+ * @param {() => Promise<void>} limpiar
+ */
+export function prepararYLimpiar(preparar, limpiar) {
+  let preparacion;
+  before(() => (preparacion = preparar()));
+  after(async () => {
+    // Si la preparación falló, «before» ya lo informó; aquí solo se espera a que acabe.
+    await preparacion?.catch(() => {});
+    await limpiar();
+  });
 }
 
 /** Conexión directa a la base de pruebas, para preparar datos y comprobar lo que quedó guardado. */

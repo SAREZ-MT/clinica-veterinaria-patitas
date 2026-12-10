@@ -18,10 +18,13 @@ export const fechaConDia = (fecha, diaDeLaSemana) =>
 
 export function fichaDeMascota(mascota) {
   const raza = mascota.raza ? ` (${mascota.raza})` : "";
+  const citas = mascota.citas_programadas
+    ? ` · citas programadas: ${mascota.citas_programadas}`
+    : "";
   return (
     `- ${mascota.id_mascota} · ${mascota.nombre} · ${mascota.especie}${raza}` +
     ` · nació el ${mascota.fecha_nacimiento}` +
-    ` · dueño: ${mascota.dueno} · ${telefono(mascota.telefono_final)}`
+    ` · dueño: ${mascota.dueno} · ${telefono(mascota.telefono_final)}${citas}`
   );
 }
 
@@ -46,6 +49,21 @@ export function horariosDelDia(fecha, diaDeLaSemana, horarios) {
     `Horarios libres el ${dia} (${horarios.length}):`,
     ...horarios.map((horario) => `- ${horario.hora} · ${cantidad(horario.cupos, "cupo", "cupos")}`),
   ].join("\n");
+}
+
+export function citaAgendada(mascota, cita, { fecha, hora, motivo }) {
+  return (
+    `Cita ${cita.id_cita} agendada para ${mascota.nombre} (${mascota.id_mascota})` +
+    ` el ${fechaConDia(fecha, cita.dia_de_la_semana)} a las ${hora} con ${cita.veterinario}.` +
+    ` Motivo: ${motivo}`
+  );
+}
+
+export function citaCancelada(cita) {
+  return (
+    `Cita ${cita.id_cita} cancelada. Quedó libre el horario del` +
+    ` ${fechaConDia(cita.fecha, cita.dia_de_la_semana)} a las ${cita.hora}.`
+  );
 }
 
 export function historialDeVacunas(mascota, aplicadas, proximas) {

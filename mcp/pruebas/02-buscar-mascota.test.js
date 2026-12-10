@@ -1,27 +1,28 @@
 // buscar_mascota: ficha de la mascota y nombre de su dueño, por nombre o por documento.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
-import { abrirBase, abrirServidor, elementos } from "./apoyo.js";
+import { test } from "node:test";
+import { abrirBase, abrirServidor, elementos, prepararYLimpiar } from "./apoyo.js";
 
 let base;
 let servidor;
 let duenoDeLuna;
 
-before(async () => {
-  base = abrirBase();
-  servidor = await abrirServidor();
-  [duenoDeLuna] = await base.filas(
-    `select d.nombre, d.documento, d.telefono, d.direccion
-       from duenos d join mascotas m on m.dueno_id = d.id
-      where m.id_mascota = 'M-001'`,
-  );
-});
-
-after(async () => {
-  await servidor?.cerrar();
-  await base?.cerrar();
-});
+prepararYLimpiar(
+  async () => {
+    base = abrirBase();
+    servidor = await abrirServidor();
+    [duenoDeLuna] = await base.filas(
+      `select d.nombre, d.documento, d.telefono, d.direccion
+         from duenos d join mascotas m on m.dueno_id = d.id
+        where m.id_mascota = 'M-001'`,
+    );
+  },
+  async () => {
+    await servidor?.cerrar();
+    await base?.cerrar();
+  },
+);
 
 /** La línea de la respuesta que corresponde a Luna, la mascota M-001 del enunciado. */
 async function fichaDeLuna(termino) {

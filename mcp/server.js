@@ -83,8 +83,8 @@ server.tool(
   "buscar_mascota",
   "Busca mascotas por su nombre, completo o una parte, o por el documento de identidad del " +
     "dueño. Devuelve la ficha de cada una: identificador, especie, raza, fecha de nacimiento, " +
-    "nombre del dueño y los últimos dígitos de su teléfono. Úsela primero cuando necesite el " +
-    "identificador de una mascota.",
+    "nombre del dueño, los últimos dígitos de su teléfono y sus citas programadas. Úsela primero " +
+    "cuando necesite el identificador de una mascota o el de una de sus citas.",
   {
     termino: validar.termino.describe(
       "Nombre de la mascota, o parte de él, o el documento del dueño. Ejemplos: Luna, 90000001.",
@@ -116,6 +116,47 @@ server.tool(
     }
     const horarios = await consultas.horariosLibres(base, fecha);
     return textos.horariosDelDia(fecha, situacion.dia_de_la_semana, horarios);
+  }),
+);
+
+server.tool(
+  "agendar_cita",
+  "Agenda una cita para una mascota y le asigna un veterinario libre. Modifica datos: úsela " +
+    "solo cuando el usuario pida agendar. La base rechaza la cita si el horario está lleno, ya " +
+    "pasó, cae en domingo o queda fuera de la atención (lunes a sábado, de 08:00 a 17:30, cada " +
+    "30 minutos), o si la mascota ya tiene cita a esa hora.",
+  {
+    mascota: validar.mascota.describe(
+      "Identificador de la mascota (por ejemplo, M-001) o su nombre exacto.",
+    ),
+    fecha: validar.fecha.describe("Fecha de la cita, en formato AAAA-MM-DD. Ejemplo: 2026-12-21."),
+    hora: validar.hora.describe("Hora de inicio, en formato HH:MM de 24 horas. Ejemplo: 09:30."),
+    motivo: validar.motivo.describe("Motivo de la consulta. Ejemplo: vacunación anual."),
+  },
+  protegida("agendar_cita", async ({ mascota, fecha, hora, motivo }) => {
+    const encontrada = await encontrarMascota(mascota);
+    const cita = await consultas.agendarCita(base, {
+      idMascota: encontrada.id_mascota,
+      fecha,
+      hora,
+      motivo,
+    });
+    return textos.citaAgendada(encontrada, cita, { fecha, hora, motivo });
+  }),
+);
+
+server.tool(
+  "cancelar_cita",
+  "Cancela una cita programada y libera su horario. Modifica datos: úsela solo cuando el " +
+    "usuario pida cancelar. No se puede cancelar una cita ya atendida, con inasistencia o ya " +
+    "cancelada. El identificador de la cita aparece al agendarla y en la ficha que devuelve " +
+    "buscar_mascota.",
+  {
+    id_cita: validar.idCita.describe("Identificador de la cita. Ejemplo: C-0012."),
+  },
+  protegida("cancelar_cita", async ({ id_cita }) => {
+    const cita = await consultas.cancelarCita(base, id_cita);
+    return textos.citaCancelada(cita);
   }),
 );
 

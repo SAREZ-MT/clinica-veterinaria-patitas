@@ -2,21 +2,22 @@
 // El documento tampoco sale: solo sirve como criterio de búsqueda.
 
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
-import { abrirBase, abrirServidor } from "./apoyo.js";
+import { test } from "node:test";
+import { abrirBase, abrirServidor, prepararYLimpiar } from "./apoyo.js";
 
 let base;
 let servidor;
 
-before(async () => {
-  base = abrirBase();
-  servidor = await abrirServidor();
-});
-
-after(async () => {
-  await servidor?.cerrar();
-  await base?.cerrar();
-});
+prepararYLimpiar(
+  async () => {
+    base = abrirBase();
+    servidor = await abrirServidor();
+  },
+  async () => {
+    await servidor?.cerrar();
+    await base?.cerrar();
+  },
+);
 
 test("ninguna consulta muestra la dirección, el documento ni el teléfono completo de un dueño", async () => {
   const duenos = await base.filas("select documento, telefono, direccion from duenos");
