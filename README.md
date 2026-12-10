@@ -10,7 +10,7 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 |---|---|---|---|
 | 0 | Configuración del repositorio y del entorno | — | Hecha |
 | 1 | Diseño: arquitectura, modelo de datos, herramientas MCP | Avance 1 | Hecha |
-| 2 | Base de datos y datos de prueba | Avance 2 | Construida y probada en local; falta cargarla en Supabase |
+| 2 | Base de datos y datos de prueba | Avance 2 | Hecha |
 | 3 | Servidor MCP | Avance 2 | Pendiente |
 | 4 | Automatización: canal de Telegram en n8n | Avance 2 | Pendiente |
 | 5 | Agente de IA | Avance 2 | Pendiente |
