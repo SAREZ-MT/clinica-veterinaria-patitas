@@ -258,7 +258,8 @@ Lo que conviene saber:
 - **Un bot, un webhook.** Telegram entrega los mensajes de un bot a una sola dirección. Si otro flujo activo usa la credencial `Telegram account`, el último que se activa se queda con los mensajes. Mientras se prueba este flujo, los demás flujos de ese bot deben estar despublicados.
 - **Cada arranque del túnel cambia la dirección.** Al reiniciarse, n8n vuelve a registrar el webhook de los flujos publicados; no hay que publicar de nuevo.
 - **Antes de cerrar el túnel, despublicar el flujo.** Sin túnel, n8n intentaría registrar en Telegram la dirección local, que Telegram no acepta.
-- **Importar de nuevo crea otro flujo.** El archivo no lleva identificador, así que n8n no reemplaza el anterior. Antes de importar una versión nueva, despublicar y archivar la anterior.
+- **Importar de nuevo crea otro flujo.** El archivo no lleva identificador, así que n8n no reemplaza el anterior. Antes de importar una versión nueva, despublicar y archivar la anterior. Para reemplazarlo en su lugar, importar una copia del archivo con el campo `id` del flujo ya importado, que se ve con `docker compose exec n8n n8n list:workflow`: n8n conserva el flujo y vuelve a enlazar las credenciales por su nombre.
+- **Si `/flujos` aparece vacío dentro del contenedor,** el montaje quedó desactualizado porque la carpeta se volvió a crear con n8n en ejecución. Se corrige con `docker compose restart n8n`.
 - **El secreto del webhook no está en el repositorio.** n8n lo arma con el identificador que le asigna al flujo al importarlo, y rechaza con un 403 los mensajes que no lo traen.
 
 ## Probar con el bot

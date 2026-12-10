@@ -192,6 +192,16 @@ Pendientes que dejó el flujo de Telegram:
 - [ ] Limitar los intentos de vinculación: hoy el documento es la única prueba de identidad y no hay tope de intentos ni de mensajes.
 - [ ] El nodo de Postgres de n8n no entrega el código del error, así que el flujo reconoce los rechazos de `agendar_cita` por su texto. Al agregar una regla hay que agregar su mensaje en `automatizacion/codigo/explicar-rechazo.js`.
 - [ ] El historial de ejecuciones de n8n guarda el documento que escribe el dueño: definir cuánto tiempo se conserva.
+- [ ] La credencial `Supabase Patitas` de n8n va con **Ignore SSL Issues** activado: la conexión está cifrada, pero no comprueba el certificado del servidor.
+
+Pendientes que dejó la revisión del flujo y del túnel:
+
+- [ ] Si Telegram falla al enviar la respuesta, la cita queda agendada y el dueño no recibe la confirmación: el nodo «Responder» no reintenta ni tiene salida de error.
+- [ ] Cuando la base o la credencial fallan, todos los mensajes terminan en la disculpa y n8n marca las ejecuciones como exitosas: falta un flujo de errores que avise al responsable.
+- [ ] Si falla el registro de la solicitud después de vincular el chat, el dueño no recibe el saludo con la lista de sus mascotas.
+- [ ] `scripts/tunel.sh iniciar`: cuando falla habiendo un túnel abierto, el mensaje dice que nada cambió, pero el túnel anterior ya se cerró y la dirección guardada dejó de funcionar.
+- [ ] `scripts/tunel.sh` toma `ARCHIVO_ENV` del entorno: fuera de las pruebas, un valor heredado haría que escriba en otro archivo.
+- [ ] `scripts/tunel.sh iniciar` espera el minuto completo aunque el contenedor del túnel ya se haya cerrado.
 
 ### Fase 8 · Integración de punta a punta
 
