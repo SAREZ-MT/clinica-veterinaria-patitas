@@ -179,6 +179,12 @@ Hecho cuando:
 - [ ] Las dos pruebas de inyección están documentadas con su resultado.
 - [ ] Una búsqueda en todo el historial de Git no encuentra claves.
 
+Pendientes que dejó la revisión del servidor MCP:
+
+- [ ] Verificar el certificado de Supabase con su autoridad certificadora, en vez de aceptar cualquiera.
+- [ ] Poner un límite de tiempo también en la base (`statement_timeout`) y probarlo contra Supabase.
+- [ ] Dar un mensaje propio cuando se agota la espera de una consulta: hoy responde que no hay conexión.
+
 ### Fase 8 · Integración de punta a punta
 
 **Objetivo:** recorrer el sistema completo sin pasos manuales escondidos.
