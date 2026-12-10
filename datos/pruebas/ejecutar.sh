@@ -5,8 +5,9 @@
 # Qué hace:
 #   1. Levanta un PostgreSQL 15 desechable en Docker, sin puerto publicado y sin volumen.
 #   2. Aplica datos/esquema.sql y después datos/datos-de-prueba.sql.
-#   3. Ejecuta cada archivo datos/pruebas/NN-nombre.sql, en orden.
-#   4. Borra el contenedor al terminar, también cuando algo falla.
+#   3. Copia datos/migraciones al contenedor, para la prueba que las aplica.
+#   4. Ejecuta cada archivo datos/pruebas/NN-nombre.sql, en orden.
+#   5. Borra el contenedor al terminar, también cuando algo falla.
 #
 # Uso:
 #   bash datos/pruebas/ejecutar.sh              una línea por archivo de prueba
@@ -121,6 +122,15 @@ fi
 preparar "$DIR_DATOS/esquema.sql" "esquema.sql"
 preparar "$DIR_DATOS/datos-de-prueba.sql" "datos-de-prueba.sql"
 preparar "$DIR_PRUEBAS/utilidades.sql" "pruebas/utilidades.sql"
+
+# La prueba de migraciones lee los scripts con «\i /migraciones/...», y psql
+# corre dentro del contenedor: por eso la carpeta se copia allá.
+if [ -d "$DIR_DATOS/migraciones" ]; then
+  if ! docker cp "$DIR_DATOS/migraciones" "$CONTENEDOR:/migraciones" >/dev/null 2>&1; then
+    echo "No se pudo copiar datos/migraciones al contenedor de pruebas."
+    exit 1
+  fi
+fi
 
 # --- 4. Pruebas --------------------------------------------------------------
 

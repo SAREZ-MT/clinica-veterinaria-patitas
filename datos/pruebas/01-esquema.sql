@@ -15,10 +15,10 @@ select pruebas.igual(
   (select array_agg(table_name::text order by table_name::text collate "C")
    from information_schema.tables
    where table_schema = 'public' and table_type = 'BASE TABLE'),
-  array['bitacora_agente', 'citas', 'duenos', 'mascotas', 'plan_vacunacion',
-        'preguntas_frecuentes', 'recordatorios', 'solicitudes',
+  array['bitacora_agente', 'citas', 'duenos', 'mascotas', 'personal_clinica',
+        'plan_vacunacion', 'preguntas_frecuentes', 'recordatorios', 'solicitudes',
         'vacunas_aplicadas', 'veterinarios'],
-  'el esquema public tiene las diez tablas del diseño y ninguna otra');
+  'el esquema public tiene las once tablas del diseño y ninguna otra');
 
 select pruebas.igual(
   (select count(*)
@@ -27,15 +27,15 @@ select pruebas.igual(
      and column_name = 'creado_en'
      and data_type = 'timestamp with time zone'
      and column_default = 'now()'),
-  10::bigint,
-  'las diez tablas tienen creado_en timestamptz con valor por defecto now()');
+  11::bigint,
+  'las once tablas tienen creado_en timestamptz con valor por defecto now()');
 
 select pruebas.igual(
   (select count(*)
    from information_schema.table_constraints
    where constraint_schema = 'public' and constraint_type = 'PRIMARY KEY'),
-  10::bigint,
-  'las diez tablas tienen clave primaria');
+  11::bigint,
+  'las once tablas tienen clave primaria');
 
 -- Claves foráneas: «tabla -> tabla a la que apunta».
 select pruebas.igual(
@@ -212,8 +212,8 @@ select pruebas.igual(
 select pruebas.igual(
   (select count(*) from pg_class
    where relnamespace = 'public'::regnamespace and relkind = 'r' and relrowsecurity),
-  10::bigint,
-  'las diez tablas tienen activada la seguridad por filas (RLS)');
+  11::bigint,
+  'las once tablas tienen activada la seguridad por filas (RLS)');
 
 select pruebas.igual(
   (select count(*) from pg_policies where schemaname = 'public'),
@@ -230,7 +230,11 @@ create role rol_ajeno;
 grant usage on schema public, pruebas to rol_dueno, rol_ajeno;
 grant all on all tables in schema public to rol_ajeno;
 
--- Dentro de la transacción de la prueba, las diez tablas pasan a ser de rol_dueno.
+-- Una fila de personal, para que la comprobación de «no ve ninguna fila» también
+-- diga algo de esa tabla.
+insert into personal_clinica (nombre, telegram_chat_id) values ('Persona de prueba', 555000222);
+
+-- Dentro de la transacción de la prueba, las once tablas pasan a ser de rol_dueno.
 do $$
 declare
   v_tabla text;
@@ -249,6 +253,11 @@ select pruebas.cierto(
     and (select count(*) from plan_vacunacion) > 0 and (select count(*) from solicitudes) > 0,
   'el dueño de las tablas sí ve las filas: RLS no lo afecta');
 
+select pruebas.igual(
+  (select count(*) from personal_clinica),
+  1::bigint,
+  'el dueño de las tablas también ve el personal registrado');
+
 reset role;
 set local role rol_ajeno;
 
@@ -257,9 +266,9 @@ select pruebas.igual(
     + (select count(*) from citas) + (select count(*) from plan_vacunacion)
     + (select count(*) from vacunas_aplicadas) + (select count(*) from solicitudes)
     + (select count(*) from bitacora_agente) + (select count(*) from recordatorios)
-    + (select count(*) from preguntas_frecuentes),
+    + (select count(*) from preguntas_frecuentes) + (select count(*) from personal_clinica),
   0::bigint,
-  'un rol distinto del dueño no ve ninguna fila en ninguna de las diez tablas');
+  'un rol distinto del dueño no ve ninguna fila en ninguna de las once tablas');
 
 select pruebas.debe_fallar(
   $$ insert into preguntas_frecuentes (tema, pregunta, respuesta) values ('horarios', '¿A qué hora abren?', 'A las 8:00') $$,

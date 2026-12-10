@@ -8,6 +8,8 @@ Todos los datos son ficticios (Ley 1581 de 2012): los nombres, documentos, telé
 |---|---|
 | [`esquema.sql`](esquema.sql) | Hora de la clínica, tablas, reglas de integridad, plan de vacunación, funciones y vista |
 | [`datos-de-prueba.sql`](datos-de-prueba.sql) | 2 veterinarios, 30 dueños, 36 mascotas, 98 dosis, 39 citas y 8 preguntas frecuentes |
+| [`migraciones/fase-5-agente.sql`](migraciones/fase-5-agente.sql) | Lo que la fase 5 añade a una base que ya tenía el esquema, como la de Supabase ([cómo se aplica](#migraciones)) |
+| [`migraciones/fase-5-agente-deshacer.sql`](migraciones/fase-5-agente-deshacer.sql) | Devuelve la base a como estaba antes de esa migración |
 | [`pruebas/ejecutar.sh`](pruebas/ejecutar.sh) | Ejecuta todas las pruebas en una base desechable |
 | `pruebas/NN-nombre.sql` | Una prueba por cada grupo de reglas |
 | [`pruebas/utilidades.sql`](pruebas/utilidades.sql) | Funciones de apoyo de las pruebas; no se cargan en Supabase |
@@ -32,6 +34,7 @@ Todas las tablas tienen `creado_en`, que guarda la fecha y hora en que se insert
 | `bitacora_agente` | Qué decidió el agente en cada solicitud y por qué |
 | `recordatorios` | Avisos de cita y de vacuna |
 | `preguntas_frecuentes` | Respuestas fijas sobre horarios, precios y cirugía |
+| `personal_clinica` | Chats de Telegram del personal que recibe el aviso de una solicitud escalada ([cómo se registra](#personal-de-la-clínica)) |
 
 ### Columnas que no se explican solas
 
@@ -111,10 +114,10 @@ Las cuatro filas del plan las inserta `esquema.sql`:
 | Columna | Significado |
 |---|---|
 | `radicado` | La solicitud a la que pertenece la decisión |
-| `salida` | El JSON de esquema fijo que devolvió el agente |
-| `herramientas_usadas` | Herramientas que el agente llamó para responder |
+| `salida` | El JSON de esquema fijo que devolvió el agente. Si su salida no se pudo usar, o decidió la regla de urgencia, lo escribe el flujo con el mismo esquema |
+| `herramientas_usadas` | Herramientas que el agente llamó para responder, separadas por comas |
 | `motivo_escalamiento` | Por qué pasó la solicitud a una persona, si lo hizo |
-| `modelo` | Modelo de lenguaje que respondió |
+| `modelo` | Modelo de lenguaje que respondió, o `regla-de-urgencia` cuando decidió la regla sin llamar a un modelo |
 
 **`recordatorios`**
 
@@ -130,6 +133,13 @@ Las cuatro filas del plan las inserta `esquema.sql`:
 | Columna | Significado |
 |---|---|
 | `tema` | Los datos de prueba usan `horarios`, `precios` y `cirugia` |
+
+**`personal_clinica`**
+
+| Columna | Significado |
+|---|---|
+| `nombre` | Nombre de la persona, para saber de quién es el chat |
+| `telegram_chat_id` | Chat de Telegram que recibe los avisos. Único: un chat se registra una sola vez |
 
 ## Identificadores
 
@@ -196,7 +206,7 @@ La regla del momento que ya pasó vive solo en las funciones. Como `CHECK` de la
 
 ## Funciones
 
-Las tres funciones son la única vía prevista para consultar cupos, agendar y cancelar. Cuando una regla no se cumple, lanzan un error con un mensaje en español que se puede mostrar tal cual.
+`disponibilidad`, `agendar_cita` y `cancelar_cita` son la única vía prevista para consultar cupos, agendar y cancelar. Cuando una regla no se cumple, lanzan un error con un mensaje en español que se puede mostrar tal cual.
 
 Las fechas de los ejemplos son de diciembre de 2026. Al probarlos hay que usar una fecha de hoy en adelante que no sea domingo.
 
@@ -287,6 +297,45 @@ select * from cancelar_cita('C-0040');
 
 Función interna que arma los identificadores: `formato_id('M-', 7, 3)` devuelve `M-007`.
 
+### Funciones para el agente
+
+El agente de Telegram ([agente/README.md](../agente/README.md)) escribe la mascota, la fecha y la hora como texto, y ese texto puede no ser válido. Estas tres funciones reciben texto y nunca lanzan un error por lo que traiga: responden con un dato que el agente puede leer.
+
+| Función | Devuelve |
+|---|---|
+| `fecha_valida(p_texto text)` | La fecha, si el texto es `AAAA-MM-DD` y el día existe. Si no, vacío |
+| `hora_valida(p_texto text)` | La hora, si el texto es `HH:MM`. Si no, vacío |
+| `agendar_cita_de_solicitud(p_radicado, p_mascota, p_fecha, p_hora, p_motivo)` | Una fila con `agendada`, `mensaje`, `id_cita` y `veterinario` |
+
+`agendar_cita_de_solicitud` es la única vía por la que el agente agenda:
+
+- **El dueño sale de la solicitud.** Lee `dueno_id` de la solicitud del radicado y busca la mascota solo entre las de ese dueño, por nombre (sin importar mayúsculas ni tildes) o por identificador. El agente no puede elegir otro dueño.
+- **Agenda con `agendar_cita(..., 'telegram')`.** Las reglas de la clínica no se repiten: si `agendar_cita` rechaza la cita, su mensaje vuelve en `mensaje`, con `agendada = false`.
+- **Anota la cita en la solicitud en la misma sentencia.** La cita y `solicitudes.id_cita` quedan las dos, o ninguna.
+- **Una solicitud, una cita.** Si la solicitud ya tiene cita, no agenda otra.
+
+```sql
+select * from agendar_cita_de_solicitud('SOL-0042', 'Max', '2026-12-21', '10:00', 'Control general');
+```
+
+```text
+ agendada |    mensaje     | id_cita |    veterinario
+----------+----------------+---------+--------------------
+ t        | Cita agendada. | C-0041  | Dra. Lucía Benítez
+```
+
+Además de los mensajes de `agendar_cita`, puede responder con estos, siempre con `agendada = false`:
+
+| Situación | Mensaje |
+|---|---|
+| La solicitud no existe o no tiene dueño | `La solicitud no es de un dueño identificado: no se puede agendar.` |
+| La solicitud ya tiene una cita | `Esta solicitud ya tiene agendada la cita C-0041. No se agenda otra con el mismo mensaje.` |
+| La mascota no es del dueño de la solicitud | `Quien escribe no tiene una mascota con ese nombre. Sus mascotas son: Canela, Max.` |
+| El dueño tiene dos mascotas con ese nombre | `Quien escribe tiene más de una mascota con ese nombre. Indique cuál: ...` |
+| La fecha no se puede leer | `La fecha no es válida. Debe ser una fecha real con el formato AAAA-MM-DD.` |
+| La hora no se puede leer | `La hora no es válida. Debe tener el formato HH:MM, por ejemplo 10:30.` |
+| No hay motivo | `Falta el motivo de la cita.` |
+
 ## Vista `v_proximas_dosis`
 
 Una fila por mascota y por cada vacuna del plan de su especie: dos filas por mascota. La fecha la calcula SQL, no el modelo de lenguaje.
@@ -347,12 +396,42 @@ where estado = 'vencida'
 
 ## Seguridad
 
-- **Seguridad por filas (RLS).** Está activada en las diez tablas y no se creó ninguna política. Sin políticas, los roles de la API de datos de Supabase no ven ni escriben ninguna fila.
+- **Seguridad por filas (RLS).** Está activada en las once tablas y no se creó ninguna política. Sin políticas, los roles de la API de datos de Supabase no ven ni escriben ninguna fila.
 - **Conexión de n8n y del servidor MCP.** Usan la conexión del dueño de las tablas, que no está sujeta a RLS. Para ellos nada cambia.
 - **La vista no abre un hueco.** Está creada con `security_invoker = true`: lee las tablas con los permisos de quien consulta. Una vista corriente las leería con los permisos de su dueño y se saltaría RLS.
 - **Las funciones tampoco.** Se ejecutan con los permisos de quien las llama.
 
 Los cuatro puntos están comprobados en `pruebas/01-esquema.sql` y `pruebas/05-proximas-dosis.sql`, con un rol que no es el dueño de las tablas.
+
+## Personal de la clínica
+
+`personal_clinica` guarda los chats de Telegram que reciben el aviso cuando una solicitud se escala. Empieza vacía: los datos de prueba no registran a nadie. Mientras esté vacía, las solicitudes se escalan igual (quedan con `escalada = true` y su motivo en la bitácora), pero nadie recibe el aviso.
+
+Para registrar a una persona hace falta el número de su chat. La forma más simple es que primero vincule su chat con el bot, enviándole el documento de un dueño de prueba, y después registrar ese chat. Con el dueño de documento `90000006`:
+
+```sql
+insert into personal_clinica (nombre, telegram_chat_id)
+select d.nombre, d.telegram_chat_id
+from duenos d
+where d.documento = '90000006'
+  and d.telegram_chat_id is not null
+on conflict (telegram_chat_id) do nothing;
+```
+
+- Si ese dueño todavía no vinculó su chat, la sentencia no registra nada.
+- Repetirla no falla ni duplica el registro.
+- Con el número del chat a la mano, también sirve un `insert` directo: `insert into personal_clinica (nombre, telegram_chat_id) values ('Recepción', 123456789);`
+
+Para ver quién está registrado y para dejar de avisarle a alguien:
+
+```sql
+select nombre, telegram_chat_id, creado_en from personal_clinica order by id;
+
+delete from personal_clinica
+where telegram_chat_id = (select d.telegram_chat_id from duenos d where d.documento = '90000006');
+```
+
+Borrar el registro no desvincula el chat del dueño: solo deja de recibir avisos. La sentencia de registro, su repetición y el borrado están comprobados en `pruebas/11-personal-clinica.sql`.
 
 ## Datos de prueba
 
@@ -394,7 +473,7 @@ Iniciando PostgreSQL 15 desechable (clinica-pruebas-12345-1796862195)...
 OK      esquema.sql
 OK      datos-de-prueba.sql
 OK      pruebas/utilidades.sql
-OK      01-esquema.sql (34 comprobaciones)
+OK      01-esquema.sql (35 comprobaciones)
 OK      02-agendar-cita.sql (33 comprobaciones)
 OK      03-disponibilidad.sql (19 comprobaciones)
 OK      04-cancelar-cita.sql (13 comprobaciones)
@@ -404,7 +483,10 @@ OK      07-datos-de-prueba.sql (22 comprobaciones)
 OK      08-hora-de-la-clinica.sql (12 comprobaciones)
 OK      09-reservas-simultaneas.sql (10 comprobaciones)
 OK      10-cancelaciones-simultaneas.sql (9 comprobaciones)
-Resultado: 10 de 10 archivos de prueba pasaron.
+OK      11-personal-clinica.sql (11 comprobaciones)
+OK      12-funciones-del-agente.sql (28 comprobaciones)
+OK      13-migracion.sql (8 comprobaciones)
+Resultado: 13 de 13 archivos de prueba pasaron.
 ```
 
 Para ver cada comprobación por su nombre:
@@ -417,14 +499,15 @@ Qué hace el script:
 
 1. Levanta un PostgreSQL 15 en un contenedor nuevo, sin puerto publicado y sin volumen.
 2. Aplica `esquema.sql` y después `datos-de-prueba.sql`.
-3. Ejecuta cada archivo de prueba, en orden.
-4. Borra el contenedor al terminar, también cuando algo falla.
+3. Copia `migraciones/` dentro del contenedor, para la prueba de la migración.
+4. Ejecuta cada archivo de prueba, en orden.
+5. Borra el contenedor al terminar, también cuando algo falla.
 
 Termina con código 0 si todo pasó y con 1 si algo falló. Las pruebas nunca tocan Supabase ni el contenedor de n8n.
 
 | Archivo | Qué comprueba |
 |---|---|
-| `01-esquema.sql` | Las diez tablas, sus claves, las listas de valores, los identificadores y RLS |
+| `01-esquema.sql` | Las once tablas, sus claves, las listas de valores, los identificadores y RLS |
 | `02-agendar-cita.sql` | Horario, bloques de 30 minutos, domingos, índice único y `agendar_cita` con todos sus rechazos, incluido el de un momento que ya pasó |
 | `03-disponibilidad.sql` | Los 20 horarios del día, cómo bajan los cupos y que no se ofrecen fechas ni horas que ya pasaron |
 | `04-cancelar-cita.sql` | `cancelar_cita`, sus rechazos y que el horario se puede reservar de nuevo |
@@ -433,12 +516,17 @@ Termina con código 0 si todo pasó y con 1 si algo falló. Las pruebas nunca to
 | `07-datos-de-prueba.sql` | Las propiedades de los datos de prueba |
 | `08-hora-de-la-clinica.sql` | Que `hoy()`, `ahora()` y el estado de las vacunas no cambian con la zona horaria de la conexión |
 | `09-reservas-simultaneas.sql` | Dos conexiones que piden el mismo horario a la vez: la segunda espera y recibe al otro veterinario |
+| `10-cancelaciones-simultaneas.sql` | Dos conexiones que cambian la misma cita a la vez: `cancelar_cita` decide con el estado definitivo |
+| `11-personal-clinica.sql` | La tabla del personal: chat único, RLS sin políticas y la sentencia de registro de este documento |
+| `12-funciones-del-agente.sql` | `fecha_valida`, `hora_valida` y `agendar_cita_de_solicitud`: la cita válida, cada rechazo como dato, la mascota de otro dueño y el texto que intenta cambiar la consulta |
+| `13-migracion.sql` | Que la migración de la fase 5 deja la misma estructura que `esquema.sql`, que se puede repetir sin perder datos y que se puede deshacer |
 
-Los archivos 01 a 08 trabajan dentro de una transacción que se deshace al final, así que una prueba no afecta a la siguiente. Una prueba que espera un rechazo comprueba que la sentencia falle y que falle por el motivo esperado.
+Los archivos 01 a 08, 11 y 12 trabajan dentro de una transacción que se deshace al final, así que una prueba no afecta a la siguiente. Una prueba que espera un rechazo comprueba que la sentencia falle y que falle por el motivo esperado.
 
 Dos casos necesitan algo más:
 
 - **Pruebas que dependen de la hora.** Para que den lo mismo a cualquier hora del día, fijan el reloj con `pruebas.fijar_reloj`, que reemplaza `ahora()` por una versión que devuelve siempre el mismo momento. El cambio se deshace con la transacción.
+- **`13-migracion.sql`.** Los archivos de `migraciones/` abren y cierran su propia transacción, así que la prueba no va dentro de una. Se ejecuta al final y deja la base como la encontró: compara la estructura (columnas, restricciones, índices, RLS, funciones y vistas) antes y después.
 - **`09-reservas-simultaneas.sql`.** Abre dos conexiones más con `dblink`, una extensión incluida en PostgreSQL que se instala solo en la base de pruebas. No usa una pausa fija: consulta `pg_locks` hasta ver que la segunda conexión está esperando el candado. Como cada conexión debe confirmar sus cambios para que las otras los vean, no va dentro de una transacción; al final borra las citas que creó.
 
 ## Cargar en Supabase
@@ -472,10 +560,40 @@ docker run --rm -i postgres:15-alpine psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f
 
 Los dos archivos se aplican una sola vez. Al repetirlos se detienen sin cambiar nada: el esquema, con un error de objeto ya existente; los datos, con el mensaje «La base ya tiene datos».
 
+## Migraciones
+
+Una base que ya tenía el esquema antes de la fase 5, como la de Supabase, no puede volver a aplicar `esquema.sql`. Lo que falta se añade con la migración. Una base nueva no la necesita: `esquema.sql` ya lo trae.
+
+```bash
+set -a; source .env; set +a
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f datos/migraciones/fase-5-agente.sql
+
+# Comprobar: debe responder 0 la primera vez, sin error
+psql "$DATABASE_URL" -c "select count(*) as personal from personal_clinica;"
+```
+
+| Qué añade | Detalle |
+|---|---|
+| Tabla `personal_clinica` | Con RLS activada y sin políticas, como las demás |
+| Funciones `fecha_valida`, `hora_valida` y `agendar_cita_de_solicitud` | Las mismas definiciones de `esquema.sql` |
+
+- **Se puede repetir.** La tabla solo se crea si no existe y conserva sus filas; las funciones se vuelven a definir iguales. No modifica ni borra ningún dato.
+- **Va dentro de una transacción.** Si algo falla, no queda nada a medias.
+- **Después de aplicarla,** registrar al personal que recibirá los avisos ([Personal de la clínica](#personal-de-la-clínica)).
+
+Para deshacerla:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f datos/migraciones/fase-5-agente-deshacer.sql
+```
+
+Borra las tres funciones y la tabla `personal_clinica` con los chats registrados. Las solicitudes, la bitácora y las citas se conservan. El flujo de Telegram de la fase 5 deja de funcionar hasta que la migración se aplique otra vez.
+
 ## Limitaciones conocidas
 
 - **Canal no válido.** Si `agendar_cita` recibe un canal que no está en la lista, la cita no se guarda, pero el rechazo llega con el mensaje de la restricción `citas_canal_valido` y no con uno en español. El canal no lo escribe la persona: lo fija cada pieza (n8n envía `telegram`; el servidor MCP, `mcp`).
-- **Datos vacíos.** Si `agendar_cita` recibe la fecha o la hora vacías, la cita no se guarda, pero el rechazo llega con el mensaje de la restricción de la tabla y no con uno en español. Quien llama a la función debe comprobar antes que tiene los dos datos.
+- **Datos vacíos.** Si `agendar_cita` recibe la fecha o la hora vacías, la cita no se guarda, pero el rechazo llega con el mensaje de la restricción de la tabla y no con uno en español. Quien llama a la función debe comprobar antes que tiene los dos datos. `agendar_cita_de_solicitud` lo hace: responde con su propio mensaje antes de llamar a `agendar_cita`.
+- **El personal se registra a mano.** No hay un comando del bot para registrarse como personal: se hace con la sentencia de [Personal de la clínica](#personal-de-la-clínica). Si alguien del personal bloquea al bot, su aviso se pierde y los demás lo reciben.
 - **Historial de vacunas incompleto.** La vista cuenta las dosis por filas, no por el número guardado en `dosis`. El historial se debe registrar completo, una fila por cada dosis aplicada: si de un perro solo se guarda la tercera dosis de la múltiple, la vista la cuenta como una y calcula la siguiente a 21 días.
 - **Nombres de vacuna.** `vacunas_aplicadas.vacuna` no se valida contra el plan. Una dosis guardada con otro nombre (por ejemplo `Rabia` o `múltiple`) no entra en el cálculo de la vista.
 - **El candado supone el modo de transacción normal de PostgreSQL** (`read committed`), que es el que usan n8n y el servidor MCP si no se cambia. En un modo más estricto, la segunda solicitud no vería la cita de la primera después de esperar, y la rechazaría el índice único con un error de clave duplicada. En ningún caso quedan dos citas en el mismo horario.
