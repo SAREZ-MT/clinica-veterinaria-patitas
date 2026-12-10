@@ -6,7 +6,7 @@ No llama a ningún modelo de lenguaje. Las reglas de la clínica (domingos, hora
 
 | Contenido | Estado |
 |---|---|
-| Flujo de solicitudes por Telegram (`flujos/solicitudes.json`) | Hecho, con 84 pruebas automáticas |
+| Flujo de solicitudes por Telegram (`flujos/solicitudes.json`) | Hecho, con 100 pruebas automáticas |
 | Prueba con el bot real | Pendiente: la ejecuta el autor ([lista](#probar-con-el-bot)) |
 | Flujos programados de recordatorios (cita 24 h, vacuna 7 días) | Pendiente · fase 6 |
 
@@ -82,7 +82,7 @@ Solo atiende chats privados y mensajes de texto.
 | Mensaje | Qué hace el bot |
 |---|---|
 | Cualquier texto desde un chat sin vincular | Pide el documento del dueño |
-| Un número de 5 a 15 dígitos | Lo toma como documento: vincula el chat y saluda al dueño por su nombre |
+| Un número de 5 a 15 dígitos, solo o con su etiqueta: `90000012`, `90.000.012`, `CC 90000012`, `Mi cédula es 90000012` | Lo toma como documento ([regla](#cuándo-un-mensaje-es-un-documento)): vincula el chat y saluda al dueño por su nombre |
 | `/start` o `/ayuda` | Muestra el comando de la cita con un ejemplo y las mascotas del dueño |
 | `/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>` | Agenda la cita y la confirma, o explica qué dato está mal |
 | Cualquier otro texto | Lo registra y avisa que responde el personal de la clínica |
@@ -178,7 +178,7 @@ Cada dato se revisa en un solo lugar. El flujo revisa la forma; la base decide t
 | Dato | Lo revisa | Regla |
 |---|---|---|
 | Chat | Flujo | Solo chats privados. Un grupo o un canal no recibe respuesta |
-| Documento | Flujo y base | De 5 a 15 dígitos. La base vincula solo si ese dueño existe y no tiene chat, y si el chat no es de otro dueño |
+| Documento | Flujo y base | El mensaje es un solo número de 5 a 15 dígitos ([regla](#cuándo-un-mensaje-es-un-documento)). La base vincula solo si ese dueño existe y no tiene chat, y si el chat no es de otro dueño |
 | Mascota | Flujo | Nombre exacto, sin importar mayúsculas, o identificador, entre las mascotas del dueño del chat |
 | Fecha | Flujo | `AAAA-MM-DD` y un día que exista en el calendario |
 | Hora | Flujo | `HH:MM` en formato de 24 horas |
@@ -186,7 +186,25 @@ Cada dato se revisa en un solo lugar. El flujo revisa la forma; la base decide t
 | Fecha pasada, domingo, horario de atención, bloques de 30 minutos | Base (`agendar_cita`) | El mensaje de la base se muestra tal cual |
 | Cupo: la mascota ya tiene cita, o no queda veterinario libre | Base (`agendar_cita`) | El mensaje de la base se muestra tal cual |
 
-Qué pasa cuando algo falla:
+### Cuándo un mensaje es un documento
+
+El mensaje completo debe ser un solo número, con o sin etiquetas delante:
+
+- **El número.** Dígitos y, entre ellos, puntos, espacios o guiones. Sin los separadores debe tener de 5 a 15 dígitos.
+- **Las etiquetas.** Antes del número solo pueden ir estas palabras, en mayúsculas o minúsculas: `mi`, `el`, `es`, `de`, `número`, `numero`, `no.`, `nro.`, `cc`, `c.c.`, `cédula`, `cedula`, `documento`, `doc`, `identificación`, `identificacion`, y los signos `#` y `:`.
+
+Para vincular el chat se usan solo los dígitos. Un mensaje así se atiende igual que el número escrito solo, con el chat vinculado o sin vincular, y se guarda con el texto fijo.
+
+| Mensaje | ¿Es un documento? |
+|---|---|
+| `90000012`, `90.000.012`, `9000 0012`, `90-000-012` | Sí |
+| `CC 90000012`, `C.C. 90.000.012`, `Documento No. 90000012`, `Mi cédula es 90000012` | Sí |
+| `90000012 es mi documento`, `Mi cédula es 90000012.`, `Hola, mi cédula es 90000012` | No. Hay texto después del número o palabras que no son etiquetas: se guarda como se escribió |
+| `Llamar al 3001234567`, `Tengo 2 perros y 15000 pesos` | No. Se guarda como se escribió |
+| `/cita Luna 2026-12-21 10:00 Control` | No. Es el comando de la cita |
+
+### Qué pasa cuando algo falla
+
 
 | Qué falla | Qué recibe quien escribió | Qué queda en la base |
 |---|---|---|
@@ -210,7 +228,8 @@ Una prueba compara esa lista con `datos/esquema.sql` y falla si dejan de coincid
 ## Datos personales
 
 - El bot solo muestra el nombre de quien escribe y los nombres de sus propias mascotas. Las consultas no leen el teléfono ni la dirección de nadie.
-- El documento no se guarda en la solicitud: el mensaje que lo trae se registra con el texto fijo `Envío del documento para vincular el chat.`
+- El mensaje que el flujo reconoce como documento ([regla](#cuándo-un-mensaje-es-un-documento)) no guarda el número: se registra con el texto fijo `Envío del documento para vincular el chat.`
+- Un documento escrito dentro de una frase que no cumple esa regla, como `90000012 es mi documento`, sí queda en la solicitud, tal como se escribió ([limitación](#limitaciones-conocidas)).
 - La respuesta es la misma si un documento no existe o si su dueño ya tiene otro chat, para no revelar qué documentos están registrados.
 - Las consultas reciben los datos como parámetros, nunca dentro del texto de la consulta.
 - Las respuestas se envían en modo HTML con `&`, `<` y `>` escapados: nada de lo que escribe el dueño se interpreta como formato.
@@ -288,7 +307,7 @@ Necesitan Docker y las imágenes `postgres:15-alpine` y `n8nio/n8n:2.4.6`, que n
 | `pruebas/01-mensajes.test.js` | Las funciones que interpretan el mensaje y escriben cada respuesta, y que la lista de rechazos coincide con `datos/esquema.sql` |
 | `pruebas/02-flujo.test.js` | El archivo del flujo: nodos y versiones, conexiones, salidas de error, credenciales solo por nombre, ningún secreto, consultas con parámetros, y que el código y las consultas son los de `codigo/` y `consultas/` |
 | `pruebas/03-consultas.test.js` | Cada consulta, leída del flujo y ejecutada con sus parámetros contra la base desechable |
-| `pruebas/04-conversacion.test.js` | Una conversación de 20 mensajes con el flujo sin modificar dentro de n8n 2.4.6: n8n lo importa y lo publica, cada mensaje entra por el webhook del Telegram Trigger y la respuesta sale por el nodo de Telegram hacia una API de Telegram de mentira (`pruebas/telegram-de-mentira.mjs`) |
+| `pruebas/04-conversacion.test.js` | Una conversación de 27 mensajes con el flujo sin modificar dentro de n8n 2.4.6: n8n lo importa y lo publica, cada mensaje entra por el webhook del Telegram Trigger y la respuesta sale por el nodo de Telegram hacia una API de Telegram de mentira (`pruebas/telegram-de-mentira.mjs`) |
 
 Para ejecutar solo algunas: `npm test -- --test-name-pattern="domingo"`.
 
@@ -342,6 +361,8 @@ Cada archivo de `codigo/` exporta una función pura, que las pruebas importan, y
 
 - **Solo entiende el comando `/cita`.** El texto libre se registra y lo responde el personal. Interpretarlo y detectar urgencias es trabajo del agente de la fase 5.
 - **El documento es la única prueba de identidad.** Quien conozca el documento de un dueño que aún no ha vinculado su chat puede vincular el suyo. No hay límite de intentos.
+- **Un documento dentro de una frase más larga se guarda como se escribió.** Solo el mensaje que cumple la [regla del documento](#cuándo-un-mensaje-es-un-documento) se reemplaza por el texto fijo. `90000012 es mi documento`, `Mi cédula es 90000012.` (con punto final) o `Hola, mi cédula es 90000012` quedan en `solicitudes.texto` con el número, y el chat no se vincula: el bot vuelve a pedir el documento.
+- **Un número enviado solo se toma por documento.** Un teléfono (`300 123 4567`) o una fecha (`2026-12-21`) sin más texto cumplen la regla: el flujo intenta vincular con ese número y la solicitud guarda el texto fijo, no lo escrito.
 - **Cualquier chat privado crea solicitudes.** Los mensajes de un chat sin vincular también se registran, sin dueño. No hay límite de mensajes.
 - **El historial de ejecuciones de n8n guarda los mensajes recibidos**, incluido el documento que escribe el dueño. La solicitud no lo guarda; n8n sí, mientras conserve la ejecución.
 - **Un nombre de mascota con espacios no cabe en el comando.** Se usa su identificador.

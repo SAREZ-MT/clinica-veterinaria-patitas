@@ -1,8 +1,8 @@
 -- Nodo «Identificar al dueño».
 -- Reconoce al dueño por su chat de Telegram y, la primera vez, vincula el chat.
 --
--- Parámetros, en orden: el chat de Telegram y lo que escribió el dueño cuando
--- es un número de cédula (vacío en cualquier otro mensaje).
+-- Parámetros, en orden: el chat de Telegram y el documento que trae el mensaje,
+-- solo con sus dígitos (vacío cuando el mensaje no es un documento).
 --
 -- Devuelve siempre una fila: el dueño con sus mascotas, o los datos vacíos si el
 -- chat sigue sin dueño. De un dueño solo salen su nombre y los nombres de sus

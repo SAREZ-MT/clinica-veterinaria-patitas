@@ -15,6 +15,8 @@ import { RUTA_ESQUEMA, actualizacion } from "./apoyo.js";
 const CHAT = 700000001;
 const RADICADO = "SOL-0042";
 const PIE = `\n\nNúmero de radicado: ${RADICADO}`;
+const PEDIR_DOCUMENTO =
+  "Para atenderle necesito saber quién escribe. Envíe el número de documento del dueño registrado en la clínica, solo con números, sin puntos ni espacios.";
 
 /** Lo que el flujo sabe del dueño cuando el chat ya está vinculado. */
 const PAULA = {
@@ -168,9 +170,6 @@ describe("redactar la respuesta", () => {
     "/cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\n" +
     `Ejemplo: /cita ${mascota} 2027-01-18 10:00 Control general\n\n` +
     "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.";
-  const PEDIR_DOCUMENTO =
-    "Para atenderle necesito saber quién escribe. Envíe el número de documento del dueño registrado en la clínica, solo con números, sin puntos ni espacios.";
-
   test("a un chat sin vincular se le pide el documento, escriba lo que escriba", () => {
     for (const texto of ["hola", "/cita Rocky 2027-01-18 10:00 Control general"]) {
       assert.deepEqual(redactar(texto, SIN_DUENO), {
@@ -305,6 +304,114 @@ describe("redactar la respuesta", () => {
       }
     }
   });
+});
+
+describe("el documento escrito con separadores o con su etiqueta", () => {
+  const NO_VINCULADO =
+    "No fue posible vincular este chat con ese documento. Revise el número y envíelo de nuevo, solo con números. " +
+    "Si el problema continúa, comuníquese con la clínica.";
+  const YA_VINCULADO =
+    "Este chat ya está vinculado a un dueño de la clínica y no se puede cambiar desde aquí. Envíe /ayuda para ver cómo pedir una cita.";
+  const RESPONDE_EL_PERSONAL = "Recibimos su mensaje. El personal de la clínica le responderá por este medio.";
+
+  const ANDRES = { dueno_id: "2", nombre: "Andrés López", recien_vinculado: false, mascotas: [{ id_mascota: "M-002", nombre: "Michi" }] };
+  const RECIEN_VINCULADO = { ...ANDRES, recien_vinculado: true };
+
+  /**
+   * El mensaje se atiende igual que «90000002» escrito solo con números: mismo
+   * documento, mismo texto guardado y mismas respuestas, con el chat vinculado o sin vincular.
+   */
+  function seAtiendeComoDocumento(texto) {
+    assert.deepEqual(
+      interpretar(texto),
+      { ruta: "atender", chat_id: CHAT, tipo: "documento", texto: TEXTO_DE_VINCULACION, intencion: null, documento: "90000002", cita: null, problemas: [] },
+      texto,
+    );
+    assert.equal(redactar(texto, SIN_DUENO).respuesta, NO_VINCULADO + PIE, texto);
+    assert.equal(redactar(texto, ANDRES).respuesta, YA_VINCULADO + PIE, texto);
+    assert.match(redactar(texto, RECIEN_VINCULADO).respuesta, /^Hola, Andrés López\. Este chat quedó vinculado a su registro en la clínica\.\n/, texto);
+    for (const dueno of [SIN_DUENO, RECIEN_VINCULADO, ANDRES]) {
+      assert.deepEqual(redactar(texto, dueno), redactar("90000002", dueno), texto);
+    }
+  }
+
+  /** El mensaje sigue siendo un texto para el personal, guardado como se escribió. */
+  function seGuardaComoSeEscribio(texto) {
+    assert.deepEqual(
+      interpretar(texto),
+      { ruta: "atender", chat_id: CHAT, tipo: "otro", texto, intencion: null, documento: null, cita: null, problemas: [] },
+      texto,
+    );
+    assert.equal(redactar(texto, ANDRES).respuesta, RESPONDE_EL_PERSONAL + PIE, texto);
+    assert.equal(redactar(texto, SIN_DUENO).respuesta, PEDIR_DOCUMENTO + PIE, texto);
+  }
+
+  const FORMAS = {
+    "con puntos": "90.000.002",
+    "con espacios": "9000 0002",
+    "con su etiqueta": "CC 90000002",
+    "dentro de una frase corta": "Mi cédula es 90000002",
+  };
+  for (const [forma, texto] of Object.entries(FORMAS)) {
+    test(`un documento ${forma} (${texto}) se atiende igual que escrito solo con números, y no queda en el texto de la solicitud`, () => {
+      seAtiendeComoDocumento(texto);
+    });
+  }
+
+  test("vale cualquier separador y cualquier etiqueta de la regla, en mayúsculas o minúsculas", () => {
+    const textos = [
+      "90-000-002",
+      "C.C. 90.000.002",
+      "cc: 90000002",
+      "Documento No. 90000002",
+      "Cédula nro. 90000002",
+      "El número de mi cedula es 90000002",
+      "MI NUMERO DE IDENTIFICACIÓN ES: 90000002",
+      "doc #90000002",
+      "identificacion 90 000 002",
+    ];
+    for (const texto of textos) {
+      seAtiendeComoDocumento(texto);
+    }
+  });
+
+  test("los dígitos se cuentan sin los separadores, de 5 a 15, y antes del número solo valen las etiquetas", () => {
+    assert.equal(interpretar("12-345").documento, "12345");
+    assert.equal(interpretar("123.456.789.012.345").documento, "123456789012345");
+    // Cuatro dígitos, dieciséis, una palabra que no es etiqueta, dos etiquetas pegadas y dos números.
+    for (const texto of ["1.234", "1234 5678 9012 3456", "Tel 90000002", "Miel 90000002", "90000002 y 90000003"]) {
+      seGuardaComoSeEscribio(texto);
+    }
+  });
+
+  test("«/cita Luna 2026-12-21 10:00 Control» sigue siendo el comando de la cita, aunque traiga números", () => {
+    const texto = "/cita Luna 2026-12-21 10:00 Control";
+    const carolina = { dueno_id: "1", nombre: "Carolina Díaz", recien_vinculado: false, mascotas: [{ id_mascota: "M-001", nombre: "Luna" }] };
+    assert.deepEqual(interpretar(texto), {
+      ruta: "atender",
+      chat_id: CHAT,
+      tipo: "cita",
+      texto,
+      intencion: "agendar_cita",
+      documento: null,
+      cita: { mascota: "Luna", fecha: "2026-12-21", hora: "10:00", motivo: "Control" },
+      problemas: [],
+    });
+    assert.deepEqual(redactar(texto, carolina), {
+      chat_id: CHAT,
+      respuesta: null,
+      agendar: true,
+      radicado: RADICADO,
+      cita: { id_mascota: "M-001", mascota: "Luna", fecha: "2026-12-21", hora: "10:00", motivo: "Control" },
+    });
+    assert.equal(redactar(texto, SIN_DUENO).respuesta, PEDIR_DOCUMENTO + PIE);
+  });
+
+  for (const texto of ["Llamar al 3001234567", "Tengo 2 perros y 15000 pesos"]) {
+    test(`«${texto}» sigue siendo un texto para el personal y se guarda como se escribió`, () => {
+      seGuardaComoSeEscribio(texto);
+    });
+  }
 });
 
 describe("confirmar la cita", () => {

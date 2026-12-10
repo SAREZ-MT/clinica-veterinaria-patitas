@@ -9,6 +9,30 @@ export const TEXTO_DE_VINCULACION = "Envío del documento para vincular el chat.
 const SOLO_TEXTO =
   "Por ahora solo puedo leer mensajes de texto. Escriba su solicitud o envíe /ayuda para ver cómo pedir una cita.";
 
+/** Palabras que pueden ir antes del número del documento: «CC 90000002», «Mi cédula es 90000002». */
+const ETIQUETAS_DEL_DOCUMENTO = new Set([
+  "mi", "el", "es", "de", "número", "numero", "no.", "nro.", "cc", "c.c.",
+  "cédula", "cedula", "documento", "doc", "identificación", "identificacion",
+]);
+
+/**
+ * El documento que trae el mensaje, solo con sus dígitos, o `null` si el mensaje no es un documento.
+ *
+ * Lo es cuando todo el mensaje es un número, escrito con dígitos y, entre
+ * ellos, puntos, espacios o guiones, y antes del número solo hay etiquetas
+ * («#» y «:» también lo son). Sin los separadores debe tener de 5 a 15 dígitos.
+ * Un número dentro de otra frase no cuenta: «Llamar al 3001234567» es un texto cualquiera.
+ */
+function leerDocumento(texto) {
+  const partes = /^(\D*)(\d(?:[.\s-]*\d)*)$/.exec(texto.toLowerCase());
+  if (!partes) return null;
+  const [, antes, numero] = partes;
+  const palabras = antes.split(/[\s#:]+/).filter((palabra) => palabra !== "");
+  if (!palabras.every((palabra) => ETIQUETAS_DEL_DOCUMENTO.has(palabra))) return null;
+  const documento = numero.replace(/\D/g, "");
+  return documento.length >= 5 && documento.length <= 15 ? documento : null;
+}
+
 /** Verdadero si el texto es AAAA-MM-DD y ese día existe en el calendario. */
 export function esFechaReal(texto) {
   const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
@@ -58,7 +82,7 @@ function interpretarCita([mascota, fecha, hora, ...palabras]) {
  *   - `responder`: el mensaje no es texto; trae `chat_id` y la `respuesta`.
  *   - `atender`: es texto; trae `chat_id`, `tipo` (`documento`, `ayuda`, `cita`
  *     u `otro`), el `texto` y la `intencion` con que se registra la solicitud,
- *     el `documento` si lo es, y la `cita` pedida o sus `problemas`.
+ *     el `documento` si lo es, solo con sus dígitos, y la `cita` pedida o sus `problemas`.
  */
 export function interpretarMensaje(actualizacion) {
   const mensaje = actualizacion?.message;
@@ -73,8 +97,9 @@ export function interpretarMensaje(actualizacion) {
   }
 
   const otro = { ruta: "atender", chat_id: chatId, tipo: "otro", texto, intencion: null, documento: null, cita: null, problemas: [] };
-  if (/^\d{5,15}$/.test(texto)) {
-    return { ...otro, tipo: "documento", texto: TEXTO_DE_VINCULACION, documento: texto };
+  const documento = leerDocumento(texto);
+  if (documento) {
+    return { ...otro, tipo: "documento", texto: TEXTO_DE_VINCULACION, documento };
   }
 
   const [primera, ...resto] = texto.split(/\s+/);

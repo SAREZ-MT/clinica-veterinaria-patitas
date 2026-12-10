@@ -20,6 +20,18 @@ const JULIANA = 900000014;
 const DESCONOCIDO = 900000099;
 const GRUPO = -100900000012;
 
+// Cuatro dueños que se vinculan escribiendo el documento de otra forma, cada uno
+// desde su chat y con una sola mascota.
+const FORMAS_DEL_DOCUMENTO = [
+  { paso: "documentoConPuntos", forma: "con puntos", texto: "90.000.015", chat: 900000015, documento: "90000015", dueno: "15", nombre: "Mateo Cárdenas", mascota: "Nina", id_mascota: "M-015" },
+  { paso: "documentoConEspacios", forma: "con espacios", texto: "9000 0016", chat: 900000016, documento: "90000016", dueno: "16", nombre: "Isabela Mejía", mascota: "Pelusa", id_mascota: "M-016" },
+  { paso: "documentoConEtiqueta", forma: "con su etiqueta", texto: "CC 90000017", chat: 900000017, documento: "90000017", dueno: "17", nombre: "Nicolás Salazar", mascota: "Oliver", id_mascota: "M-017" },
+  { paso: "documentoEnUnaFrase", forma: "dentro de una frase corta", texto: "Mi cédula es 90000018", chat: 900000018, documento: "90000018", dueno: "18", nombre: "Mariana Quintero", mascota: "Rocco", id_mascota: "M-018" },
+];
+// Mensajes con números que no son un documento: el comando de la cita y dos textos para el personal.
+const CITA_CON_NUMEROS = "/cita Luna 2026-12-21 10:00 Control";
+const TEXTOS_CON_NUMEROS = { telefonoEnUnaFrase: "Llamar al 3001234567", cantidadesEnUnaFrase: "Tengo 2 perros y 15000 pesos" };
+
 const FORMATO = "Formato: /cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\nEjemplo: /cita Tom 2027-01-18 10:00 Control general";
 const DISCULPA = "Lo sentimos, no pudimos procesar su mensaje en este momento. Intente de nuevo en unos minutos o comuníquese con la clínica.";
 const TEXTO_RARO = "¿Atienden <b>festivos</b> & domingos? x'); delete from solicitudes; -- $1, $2";
@@ -62,6 +74,9 @@ prepararYLimpiar(
       horarioLleno: { actualizacion: actualizacion(JULIANA, `/cita Zeus ${lunes} 10:00 Revisión`) },
       domingo: { actualizacion: actualizacion(NATALIA, `/cita Tom ${domingo} 10:00 Control general`) },
       otroTexto: { actualizacion: actualizacion(NATALIA, TEXTO_RARO) },
+      ...Object.fromEntries(FORMAS_DEL_DOCUMENTO.map(({ paso: nombre, chat, texto }) => [nombre, { actualizacion: actualizacion(chat, texto) }])),
+      citaConNumeros: { actualizacion: actualizacion(NATALIA, CITA_CON_NUMEROS) },
+      ...Object.fromEntries(Object.entries(TEXTOS_CON_NUMEROS).map(([nombre, texto]) => [nombre, { actualizacion: actualizacion(NATALIA, texto) }])),
       sticker: { actualizacion: actualizacion(NATALIA, { sticker: { file_id: "abc" } }) },
       falloDeLaBase: { actualizacion: actualizacion(NATALIA, TEXTO_QUE_LA_BASE_RECHAZA) },
       grupo: { actualizacion: actualizacion(GRUPO, "/ayuda", "supergroup"), esperaRespuesta: false },
@@ -197,6 +212,48 @@ describe("identidad: el chat se vincula con el documento", () => {
   });
 });
 
+describe("identidad: el documento escrito con separadores o con su etiqueta", () => {
+  for (const { paso: nombreDelPaso, forma, texto, chat, documento, dueno, nombre, mascota, id_mascota } of FORMAS_DEL_DOCUMENTO) {
+    test(`un documento ${forma} (${texto}) vincula el chat igual que escrito solo con números, y la solicitud no lo guarda`, async () => {
+      const solicitud = await solicitudDe(paso[nombreDelPaso]);
+      assert.deepEqual(
+        paso[nombreDelPaso],
+        respondido(
+          `Hola, ${nombre}. Este chat quedó vinculado a su registro en la clínica.\n\n` +
+            "Para pedir una cita envíe:\n/cita &lt;mascota&gt; &lt;AAAA-MM-DD&gt; &lt;HH:MM&gt; &lt;motivo&gt;\n" +
+            `Ejemplo: /cita ${mascota} 2027-01-18 10:00 Control general\n\n` +
+            "La mascota se escribe con su nombre o su identificador. Cualquier otro mensaje queda registrado y lo responde el personal de la clínica.\n\n" +
+            `Sus mascotas registradas: ${mascota} (${id_mascota}).` + pie(solicitud),
+          chat,
+        ),
+      );
+      assert.equal(await chatDe(documento), String(chat));
+      assert.deepEqual(solicitud, {
+        radicado: solicitud.radicado, dueno_id: dueno, canal: "telegram", texto: "Envío del documento para vincular el chat.", intencion: null, id_cita: null,
+      });
+      // Ni lo escrito ni el número quedan en ninguna solicitud.
+      assert.deepEqual(await base.filas("select radicado from solicitudes where texto = $1 or texto like '%' || $2 || '%'", [texto, documento]), []);
+    });
+  }
+
+  test(`«${CITA_CON_NUMEROS}» sigue siendo el comando de la cita, aunque traiga números`, async () => {
+    const solicitud = await solicitudDe(paso.citaConNumeros);
+    assert.deepEqual(
+      paso.citaConNumeros,
+      respondido("No pude agendar la cita:\n- No encontré a «Luna» entre sus mascotas. Sus mascotas registradas: Tom (M-012).\n\n" + FORMATO + pie(solicitud)),
+    );
+    assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto: CITA_CON_NUMEROS, intencion: "agendar_cita", id_cita: null });
+  });
+
+  for (const [nombreDelPaso, texto] of Object.entries(TEXTOS_CON_NUMEROS)) {
+    test(`«${texto}» sigue siendo un texto para el personal y se guarda como se escribió`, async () => {
+      const solicitud = await solicitudDe(paso[nombreDelPaso]);
+      assert.deepEqual(paso[nombreDelPaso], respondido("Recibimos su mensaje. El personal de la clínica le responderá por este medio." + pie(solicitud)));
+      assert.deepEqual(solicitud, { radicado: solicitud.radicado, dueno_id: "12", canal: "telegram", texto, intencion: null, id_cita: null });
+    });
+  }
+});
+
 describe("solicitudes y citas", () => {
   test("/ayuda muestra el comando de la cita con un ejemplo y queda registrada", async () => {
     const solicitud = await solicitudDe(paso.ayuda);
@@ -322,9 +379,9 @@ describe("lo que no llega a la base y lo que falla", () => {
   });
 
   test("cada mensaje de texto atendido dejó una solicitud, y solo las dos citas válidas quedaron agendadas", async () => {
-    // De los 20 mensajes, 16 son texto de un chat privado que la base pudo guardar.
-    assert.equal(Object.keys(paso).length, 20);
-    assert.equal(await cuenta("solicitudes"), solicitudesAntes + 16);
+    // De los 27 mensajes, 23 son texto de un chat privado que la base pudo guardar.
+    assert.equal(Object.keys(paso).length, 27);
+    assert.equal(await cuenta("solicitudes"), solicitudesAntes + 23);
     assert.equal(await cuenta("citas"), citasAntes + 2);
   });
 });
