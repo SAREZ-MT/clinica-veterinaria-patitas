@@ -29,7 +29,10 @@ services:
 
   # Túnel HTTPS público hacia n8n. Solo se levanta con scripts/tunel.sh.
   tunel:
-    image: cloudflare/cloudflared:latest
+    # Versión exacta, no «latest»: scripts/tunel.sh lee la dirección asignada en
+    # los registros de cloudflared y depende de su formato. Para cambiarla, ver
+    # scripts/README.md.
+    image: cloudflare/cloudflared:2026.12.0
     profiles: ["tunel"]
     # Sin reinicio automático: cada arranque recibe una dirección nueva y
     # n8n debe reiniciarse con ella. De eso se encarga el script.
