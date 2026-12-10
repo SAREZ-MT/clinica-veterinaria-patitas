@@ -104,7 +104,7 @@ Hecho cuando:
 
 Entregable: `automatizacion/flujos/solicitudes.json`.
 
-Necesita del autor: el bot de Telegram y su token en `.env`.
+Necesita del autor: el bot de Telegram y su token guardado en n8n como credencial **Telegram API**.
 
 Antes de abrir el túnel por primera vez se corrigen los puntos que dejó la revisión de `scripts/tunel.sh` y `docker-compose.yml`:
 
@@ -135,7 +135,7 @@ Hecho cuando:
 | Esquema de la salida | `agente/esquema-salida.json` |
 | Bitácora de decisiones y resultados sobre los datos de prueba | `agente/` |
 
-Necesita del autor: nada en principio; el n8n del curso ya tiene una credencial de Google Gemini.
+Necesita del autor: la clave del modelo guardada en n8n como credencial (Groq o Google Gemini; el n8n del curso ya tiene una de Gemini).
 
 Hecho cuando:
 

@@ -11,8 +11,8 @@ Estos pasos necesitan cuentas personales, así que solo puede hacerlos el autor.
 | 1 | [GitHub](#github): crear el repositorio vacío y subir el trabajo | Subir los avances |
 | 2 | [Variables de entorno](#variables-de-entorno): crear el archivo `.env` | Fase 2 |
 | 3 | [Supabase](#supabase): crear el proyecto y copiar la conexión | Fase 2 |
-| 4 | [Bot de Telegram](#bot-de-telegram): crear el bot y pegar el token en `.env` | Fase 4 |
-| 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje): ya existe en n8n | Fase 5 |
+| 4 | [Bot de Telegram](#bot-de-telegram): crear el bot y guardar el token en `.env` y en n8n | Fase 4 |
+| 5 | [Clave del modelo de lenguaje](#clave-del-modelo-de-lenguaje): guardarla en n8n | Fase 5 |
 | — | [Túnel](#túnel) y [Claude Desktop](#claude-desktop): no requieren nada todavía | Fases 3 y 4 |
 
 ## GitHub
@@ -46,12 +46,13 @@ WEBHOOK_URL=http://localhost:5678/
 DATABASE_URL=
 
 # Token del bot de Telegram, el que entrega @BotFather.
+# n8n lo guarda aparte, como credencial; aquí sirve para los comandos de diagnóstico.
 TELEGRAM_BOT_TOKEN=
 ```
 
 Cada valor se pega justo después del signo `=`, sin espacios ni comillas.
 
-La clave del modelo de lenguaje no va en este archivo: ya existe como credencial cifrada dentro de n8n.
+La clave del modelo de lenguaje no va en este archivo: se guarda como credencial cifrada dentro de n8n, que es quien llama al modelo.
 
 Comprobar que Git lo ignora. El comando debe responder `.env`:
 
@@ -87,16 +88,17 @@ psql "$DATABASE_URL" -c "select now();"
 3. Escribir el nombre visible del bot, por ejemplo `Clínica Patitas`.
 4. Escribir el nombre de usuario. Debe ser único y terminar en `bot`, por ejemplo `patitas_cali_bot`.
 5. BotFather responde con el **token**. Es una clave: no se comparte.
-6. Pegar el token en `.env` como valor de `TELEGRAM_BOT_TOKEN`. En la fase 4 se carga desde ahí como credencial de n8n.
-7. Enviar cualquier mensaje al bot recién creado. Telegram solo deja que un bot le escriba a quien ya le habló, y ese chat servirá también como «personal de la clínica» para los avisos.
+6. Pegar el token en `.env` como valor de `TELEGRAM_BOT_TOKEN`.
+7. Guardarlo también en n8n (<http://localhost:5678>): en la pestaña **Credentials**, crear una credencial, buscar **Telegram API** y pegar el token en *Access Token*.
+8. Enviar cualquier mensaje al bot recién creado. Telegram solo deja que un bot le escriba a quien ya le habló, y ese chat servirá también como «personal de la clínica» para los avisos.
 
-Comprobar: el bot aparece en Telegram al buscarlo por su nombre de usuario.
+Comprobar: al guardar la credencial, n8n debe indicar que la conexión fue exitosa.
 
 ## Clave del modelo de lenguaje
 
-El n8n del curso ya tiene una credencial de Google Gemini, así que en principio no hay que crear nada. Se comprueba en la fase 5, al conectar el agente.
+La clave se guarda como credencial cifrada dentro de n8n, que es quien llama al modelo. No va en `.env`.
 
-Solo si esa clave ya no funciona, cualquiera de estas dos opciones tiene nivel gratuito. Conviene confirmar en la página del proveedor que la clave no quede asociada a un medio de pago.
+El n8n del curso ya tiene una credencial de Google Gemini. También sirve una clave de Groq. Las dos opciones tienen nivel gratuito; conviene confirmar en la página del proveedor que la clave no quede asociada a un medio de pago. Cuál usa el agente se define en la fase 5.
 
 | Opción | Dónde se crea la clave | Credencial en n8n |
 |---|---|---|
@@ -106,7 +108,7 @@ Solo si esa clave ya no funciona, cualquiera de estas dos opciones tiene nivel g
 Pasos:
 
 1. Crear la clave en el proveedor elegido.
-2. En n8n, crear la credencial correspondiente y pegar la clave.
+2. En n8n (<http://localhost:5678>), en la pestaña **Credentials**, crear una credencial, buscar el nombre de la tabla (**Groq** o **Google Gemini**) y pegar la clave en *API Key*.
 3. Guardar.
 
 Comprobar: n8n debe indicar que la conexión fue exitosa.
@@ -138,6 +140,6 @@ Ya está instalado. En la fase 3 se agrega el servidor MCP al archivo de configu
 - [ ] El repositorio existe en GitHub y tiene el trabajo subido.
 - [ ] El archivo `.env` existe y Git lo ignora.
 - [ ] `psql` se conecta a Supabase con `DATABASE_URL`.
-- [ ] El bot de Telegram existe y su token está en `.env`.
+- [ ] El bot de Telegram existe y su token está en `.env` y en la credencial **Telegram API** de n8n.
 - [ ] El autor le envió un mensaje al bot.
-- [ ] La credencial de Google Gemini de n8n sigue funcionando.
+- [ ] n8n tiene la credencial del modelo de lenguaje (Groq o Google Gemini).
