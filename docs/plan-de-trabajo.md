@@ -25,7 +25,7 @@ El proyecto se construye en diez fases cortas. Cada una termina con algo que se 
 | Avance 2 · Prototipo | 15 % | Canal real en n8n; servidor MCP probado en el Inspector; agente clasificando datos de prueba; demostración de 7 minutos | 2 a 5 |
 | Entrega final | 75 % | Sistema integrado y probado; indicadores y seguridad; README; sustentación en vivo de 15 minutos | 6 a 9 |
 
-**Cambio en la entrega final.** El enunciado pide un video de 3 minutos. El 10 de diciembre de 2026 el autor informó que el docente lo retiró: la entrega final se sustenta en vivo, con el sistema funcionando. Los nombres de los componentes de la rúbrica se dejan como están en el enunciado. La duración de la sustentación es la del enunciado (15 minutos) mientras el docente no indique otra.
+**Cambio en la entrega final.** El enunciado pide un video de 3 minutos. El 10 de diciembre de 2026 el autor informó que el docente lo retiró: la entrega final se sustenta en vivo, con el sistema funcionando. Los nombres de los componentes de la rúbrica se dejan como están en el enunciado. La duración no cambió: el autor confirmó ese mismo día que la sustentación sigue siendo de 15 minutos, que el enunciado reparte en 10 de demostración y 5 de preguntas.
 
 ## Fases en detalle
 
