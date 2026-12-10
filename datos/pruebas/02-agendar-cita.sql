@@ -11,6 +11,8 @@ begin;
 
 select pruebas.usar_dos_veterinarios();
 select pruebas.crear_mascota('T-001', 'perro', date '2024-01-01');
+select pruebas.crear_mascota('T-002', 'gato',  date '2023-01-01');
+select pruebas.crear_mascota('T-003', 'perro', date '2022-01-01');
 
 -- Los dos veterinarios de la prueba, del menor id al mayor.
 select min(id) as vet_1, max(id) as vet_2 from veterinarios where activo \gset
@@ -61,6 +63,13 @@ select pruebas.debe_fallar(
   'citas_sin_doble_reserva',
   'la tabla rechaza una segunda cita con el mismo veterinario, fecha y hora');
 
+-- Índice único: misma mascota, misma fecha y misma hora, aunque sea con el otro veterinario.
+select pruebas.debe_fallar(
+  format($$ insert into citas (id_mascota, veterinario_id, fecha, hora, canal)
+            values ('T-001', %s, pruebas.lunes_futuro(), '08:00', 'telegram') $$, :vet_2),
+  'citas_una_por_mascota_y_horario',
+  'la tabla rechaza una segunda cita de la misma mascota en la misma fecha y hora');
+
 -- Una cita cancelada deja de ocupar el horario.
 update citas set estado = 'cancelada'
 where fecha = pruebas.lunes_futuro() and hora = '08:00' and veterinario_id = :vet_1;
@@ -96,8 +105,19 @@ select pruebas.igual(
   1::bigint,
   'la cita queda guardada con los datos pedidos y en estado programada');
 
+-- La misma mascota no puede ocupar también el otro cupo del horario.
+select pruebas.debe_fallar(
+  $$ select * from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Repetida', 'telegram') $$,
+  'ya tiene una cita',
+  'agendar_cita rechaza una segunda cita de la misma mascota en el mismo horario');
+
+select pruebas.igual(
+  (select count(*) from citas where fecha = pruebas.lunes_futuro() and hora = '10:00'),
+  1::bigint,
+  'después de ese rechazo el horario sigue con 1 cita');
+
 select id_cita as cita_2, veterinario as nombre_2
-from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Vacunación', 'mcp') \gset
+from agendar_cita('T-002', pruebas.lunes_futuro(), '10:00', 'Vacunación', 'mcp') \gset
 
 select pruebas.igual(:'nombre_2'::text, (select nombre from veterinarios where id = :vet_2),
   'la segunda cita del mismo horario queda con el otro veterinario');
@@ -107,7 +127,7 @@ select pruebas.igual(
   'la segunda cita queda guardada con el segundo veterinario');
 
 select pruebas.debe_fallar(
-  $$ select * from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Tercera', 'telegram') $$,
+  $$ select * from agendar_cita('T-003', pruebas.lunes_futuro(), '10:00', 'Tercera', 'telegram') $$,
   'No hay veterinario disponible',
   'agendar_cita rechaza la tercera cita del mismo horario');
 
@@ -224,7 +244,7 @@ select pruebas.igual(:'nombre_3'::text, (select nombre from veterinarios where i
   'con el primer veterinario inactivo, la cita se asigna al que sigue activo');
 
 select pruebas.debe_fallar(
-  $$ select * from agendar_cita('T-001', pruebas.lunes_futuro(), '11:00', 'Control', 'telegram') $$,
+  $$ select * from agendar_cita('T-002', pruebas.lunes_futuro(), '11:00', 'Control', 'telegram') $$,
   'No hay veterinario disponible',
   'un veterinario inactivo no recibe citas aunque tenga el horario libre');
 

@@ -260,7 +260,9 @@ Las reglas viven en la base de datos, así n8n y el servidor MCP no pueden salt�
 | Regla | Cómo se garantiza |
 |---|---|
 | No se reserva dos veces el mismo horario | Índice único sobre veterinario, fecha y hora, que excluye las citas canceladas |
-| Cancelar una cita libera el horario | Al quedar en estado `cancelada`, la cita deja de contar para el índice único |
+| Una mascota no tiene dos citas vigentes en la misma fecha y hora | Índice único sobre mascota, fecha y hora, que excluye las citas canceladas. Sin esta regla, repetir la misma solicitud ocuparía los dos cupos del horario |
+| Cancelar una cita libera el horario | Al quedar en estado `cancelada`, la cita deja de contar para los índices únicos |
+| Solo se cancela una cita programada, aunque dos conexiones la cambien a la vez | `cancelar_cita` reserva la fila con `for update` antes de leer su estado: espera a la otra conexión y decide con el estado definitivo |
 | Las citas son de 30 minutos, de lunes a sábado, entre 8:00 y 17:30 | Restricciones `CHECK` sobre la fecha y la hora |
 | Con 2 veterinarios caben 2 citas por horario | Al agendar se asigna el primer veterinario libre; si ninguno lo está, se rechaza |
 | No se agenda un momento que ya pasó | `agendar_cita` rechaza una fecha anterior a hoy y una hora de hoy que no sea posterior a la actual; `disponibilidad` no ofrece esos horarios |
@@ -316,7 +318,7 @@ Siete herramientas: cinco de consulta y dos que modifican datos. El enunciado ex
 |---|---|---|---|---|
 | `buscar_mascota` | Consulta | `termino`: nombre de la mascota o documento del dueño | Ficha de la mascota y nombre del dueño, con el teléfono enmascarado | Sin coincidencias |
 | `disponibilidad` | Consulta | `fecha` (AAAA-MM-DD) | Horarios libres del día; si la fecha es hoy, solo los que todavía no han pasado | Fecha pasada, domingo o formato inválido |
-| `agendar_cita` | Modifica | `mascota`, `fecha`, `hora` (HH:MM), `motivo` | Identificador de la cita y veterinario asignado | Mascota inexistente, fecha u hora que ya pasó, domingo, fuera de horario u horario ocupado |
+| `agendar_cita` | Modifica | `mascota`, `fecha`, `hora` (HH:MM), `motivo` | Identificador de la cita y veterinario asignado | Mascota inexistente, fecha u hora que ya pasó, domingo, fuera de horario, mascota que ya tiene cita en ese horario u horario ocupado |
 | `cancelar_cita` | Modifica | `id_cita` | Confirmación y horario liberado | Cita inexistente, ya cancelada, ya atendida o con inasistencia |
 | `historial_vacunas` | Consulta | `mascota` | Vacunas aplicadas y próxima dosis de cada una | Mascota inexistente |
 | `vacunas_proximas` | Consulta | `dias` (1 a 90) | Mascotas con una dosis en los próximos días | Valor fuera de rango |

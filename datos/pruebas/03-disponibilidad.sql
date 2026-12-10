@@ -8,6 +8,7 @@ begin;
 
 select pruebas.usar_dos_veterinarios();
 select pruebas.crear_mascota('T-001', 'gato', date '2024-01-01');
+select pruebas.crear_mascota('T-002', 'perro', date '2023-01-01');
 
 -- ---------------------------------------------------------------------------
 -- 1. Un día sin citas: 20 horarios, cada uno con 2 cupos
@@ -56,7 +57,7 @@ select pruebas.igual(
   2,
   'los demás horarios siguen con 2 cupos');
 
-select * from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Control', 'telegram');
+select * from agendar_cita('T-002', pruebas.lunes_futuro(), '10:00', 'Control', 'telegram');
 
 select pruebas.igual(
   (select count(*) from disponibilidad(pruebas.lunes_futuro()) where hora = '10:00'),

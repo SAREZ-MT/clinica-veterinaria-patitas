@@ -94,6 +94,26 @@ begin
 end;
 $$;
 
+-- Espera hasta que alguna conexión quede detenida esperando un candado
+-- (granted = false en pg_locks). No se confía en una pausa fija: si en 10
+-- segundos nadie queda esperando, la prueba falla.
+create function pruebas.esperar_sesion_en_espera(p_descripcion text)
+returns void
+language plpgsql
+as $$
+declare
+  v_limite timestamptz := clock_timestamp() + interval '10 seconds';
+begin
+  while not exists (select 1 from pg_locks where not granted) loop
+    if clock_timestamp() > v_limite then
+      raise exception 'FALLO: %.', p_descripcion;
+    end if;
+    perform pg_sleep(0.05);
+  end loop;
+  raise notice 'ok: %', p_descripcion;
+end;
+$$;
+
 -- Crea un dueño y una mascota para usar dentro de una prueba.
 create function pruebas.crear_mascota(p_id_mascota text, p_especie text, p_fecha_nacimiento date)
 returns void

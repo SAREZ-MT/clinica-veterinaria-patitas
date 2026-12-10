@@ -223,12 +223,12 @@ select pruebas.igual(
 -- Efecto práctico, con dos roles corrientes (ninguno es superusuario):
 --   rol_dueno  es el dueño de las tablas, como la conexión que usan n8n y el
 --              servidor MCP en Supabase. RLS no lo afecta.
---   rol_ajeno  tiene permiso de lectura y escritura pero no es el dueño, como
+--   rol_ajeno  tiene todos los permisos sobre las tablas pero no es el dueño, como
 --              los roles de la API de datos de Supabase. No ve ni guarda nada.
 create role rol_dueno;
 create role rol_ajeno;
 grant usage on schema public, pruebas to rol_dueno, rol_ajeno;
-grant select, insert on all tables in schema public to rol_ajeno;
+grant all on all tables in schema public to rol_ajeno;
 
 -- Dentro de la transacción de la prueba, las diez tablas pasan a ser de rol_dueno.
 do $$

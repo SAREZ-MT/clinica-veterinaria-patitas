@@ -8,6 +8,8 @@ begin;
 
 select pruebas.usar_dos_veterinarios();
 select pruebas.crear_mascota('T-001', 'perro', date '2024-01-01');
+select pruebas.crear_mascota('T-002', 'gato',  date '2023-01-01');
+select pruebas.crear_mascota('T-003', 'perro', date '2022-01-01');
 
 select min(id) as vet_1 from veterinarios where activo \gset
 
@@ -15,7 +17,7 @@ select min(id) as vet_1 from veterinarios where activo \gset
 select id_cita as cita_1
 from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Control', 'telegram') \gset
 select id_cita as cita_2
-from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Control', 'telegram') \gset
+from agendar_cita('T-002', pruebas.lunes_futuro(), '10:00', 'Control', 'telegram') \gset
 
 -- ---------------------------------------------------------------------------
 -- 1. Cancelar una cita programada
@@ -51,10 +53,10 @@ select pruebas.igual(
    where id_cita = :'cita_3' and veterinario_id = :vet_1
      and fecha = pruebas.lunes_futuro() and hora = '10:00' and estado = 'programada'),
   1::bigint,
-  'después de cancelar, el mismo veterinario, fecha y hora se pueden reservar de nuevo');
+  'después de cancelar, la misma mascota puede reservar de nuevo el mismo veterinario, fecha y hora');
 
 select pruebas.debe_fallar(
-  $$ select * from agendar_cita('T-001', pruebas.lunes_futuro(), '10:00', 'Otra', 'telegram') $$,
+  $$ select * from agendar_cita('T-003', pruebas.lunes_futuro(), '10:00', 'Otra', 'telegram') $$,
   'No hay veterinario disponible',
   'el horario vuelve a quedar lleno: solo se liberó un cupo');
 

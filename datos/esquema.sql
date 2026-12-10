@@ -144,6 +144,13 @@ create unique index citas_sin_doble_reserva
   on citas (veterinario_id, fecha, hora)
   where estado <> 'cancelada';
 
+-- Una mascota no puede tener dos citas vigentes en la misma fecha y hora.
+-- Sin esta regla, repetir la misma solicitud ocuparía los dos cupos del horario,
+-- uno con cada veterinario.
+create unique index citas_una_por_mascota_y_horario
+  on citas (id_mascota, fecha, hora)
+  where estado <> 'cancelada';
+
 -- Plan de vacunación del caso, guardado como datos y no como código.
 -- La vista v_proximas_dosis lo lee para calcular la próxima dosis.
 create table plan_vacunacion (
@@ -374,6 +381,21 @@ begin
     to_char(p_fecha, 'YYYYMMDD')::integer,
     to_char(p_hora, 'HH24MI')::integer);
 
+  -- La mascota no puede tener ya una cita vigente en ese mismo horario. Se
+  -- revisa después del candado: si la misma solicitud llega dos veces a la vez,
+  -- la segunda espera y aquí ya ve la cita de la primera.
+  if exists (
+    select 1
+    from citas c
+    where c.id_mascota = p_id_mascota
+      and c.fecha = p_fecha
+      and c.hora = p_hora
+      and c.estado <> 'cancelada'
+  ) then
+    raise exception 'La mascota % ya tiene una cita el % a las %.',
+      p_id_mascota, to_char(p_fecha, 'YYYY-MM-DD'), to_char(p_hora, 'HH24:MI');
+  end if;
+
   -- Primer veterinario activo, del menor id al mayor, sin cita vigente en ese horario.
   select v.id, v.nombre
   into v_veterinario_id, v_veterinario_nombre
@@ -396,8 +418,9 @@ begin
   end if;
 
   -- El candado garantiza que el veterinario elegido sigue libre al guardar.
-  -- El índice citas_sin_doble_reserva queda como segunda protección, para las
-  -- citas que alguien inserte directamente en la tabla sin pasar por esta función.
+  -- Los índices citas_sin_doble_reserva y citas_una_por_mascota_y_horario quedan
+  -- como segunda protección, para las citas que alguien inserte directamente en
+  -- la tabla sin pasar por esta función.
   insert into citas (id_mascota, veterinario_id, fecha, hora, motivo, canal)
   values (p_id_mascota, v_veterinario_id, p_fecha, p_hora, p_motivo, p_canal)
   returning citas.id_cita into v_id_cita;
@@ -419,10 +442,16 @@ declare
   v_fecha  date;
   v_hora   time;
 begin
+  -- «for update» reserva la fila de la cita hasta que termine la transacción.
+  -- Si otra conexión está cambiando esa misma cita (por ejemplo, el personal la
+  -- marca como atendida, o llega otra cancelación), esta consulta espera a que
+  -- termine y lee el estado definitivo. Sin eso, podría leer «programada» y
+  -- cancelar una cita que en ese instante dejó de estarlo.
   select c.estado, c.fecha, c.hora
   into v_estado, v_fecha, v_hora
   from citas c
-  where c.id_cita = p_id_cita;
+  where c.id_cita = p_id_cita
+  for update;
 
   -- «found» es falso cuando la consulta anterior no encontró ninguna fila.
   if not found then

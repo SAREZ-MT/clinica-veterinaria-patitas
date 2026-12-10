@@ -174,7 +174,9 @@ Las reglas viven en la base de datos. Así n8n y el servidor MCP no pueden salt�
 | Regla | Cómo se garantiza | Nombre en el esquema |
 |---|---|---|
 | No se reserva dos veces el mismo horario | Índice único sobre veterinario, fecha y hora, que no cuenta las citas canceladas | `citas_sin_doble_reserva` |
-| Cancelar una cita libera el horario | La cita pasa a `cancelada` y sale del índice único | `citas_sin_doble_reserva` |
+| Una mascota no tiene dos citas vigentes en la misma fecha y hora | Índice único sobre mascota, fecha y hora, que no cuenta las citas canceladas. `agendar_cita` lo comprueba antes y responde con un mensaje claro | `citas_una_por_mascota_y_horario` |
+| Cancelar una cita libera el horario | La cita pasa a `cancelada` y sale de los dos índices únicos | `citas_sin_doble_reserva`, `citas_una_por_mascota_y_horario` |
+| Solo se cancela una cita programada, aunque dos conexiones la cambien a la vez | `cancelar_cita` reserva la fila con `for update` antes de leer su estado | función `cancelar_cita` |
 | Las citas van de 8:00 a 17:30 | `CHECK` sobre la hora | `citas_horario_de_atencion` |
 | Las citas empiezan en punto o a la media hora | `CHECK` sobre los minutos | `citas_bloque_de_30_minutos` |
 | No hay citas los domingos | `CHECK` sobre la fecha | `citas_sin_domingos` |
@@ -187,6 +189,8 @@ Las reglas viven en la base de datos. Así n8n y el servidor MCP no pueden salt�
 | Una mascota tiene dueño; una cita, mascota y veterinario | Claves foráneas | |
 
 La regla de los datos del recordatorio existe porque, para una clave única, dos valores vacíos nunca son iguales. Sin ella se podrían guardar dos avisos de cita sin cita, y la regla de no repetir no los detectaría.
+
+La regla de una cita por mascota y horario existe porque, con dos veterinarios, repetir la misma solicitud ocuparía los dos cupos del horario: la segunda quedaría con el otro veterinario.
 
 La regla del momento que ya pasó vive solo en las funciones. Como `CHECK` de la tabla no serviría: impediría guardar el historial de citas de días anteriores.
 
@@ -241,6 +245,7 @@ Las validaciones se hacen en este orden:
 | La fecha es domingo | `El 2026-12-27 es domingo y la clínica no atiende. Elija un día de lunes a sábado.` |
 | La hora está fuera del horario | `La hora 18:00 está fuera del horario de atención. La primera cita es a las 08:00 y la última a las 17:30.` |
 | La hora no es en punto ni a la media | `La hora 10:15 no es válida. Las citas duran 30 minutos y empiezan en punto o a la media hora, por ejemplo 10:00 o 10:30.` |
+| La mascota ya tiene una cita vigente en ese horario | `La mascota M-001 ya tiene una cita el 2026-12-21 a las 10:00.` |
 | Los dos veterinarios están ocupados | `No hay veterinario disponible el 2026-12-21 a las 10:00. Consulte la disponibilidad y elija otro horario.` |
 
 Una solicitud rechazada no guarda nada.
@@ -251,9 +256,9 @@ Una solicitud rechazada no guarda nada.
 
 1. La primera toma el candado y sigue.
 2. La segunda espera a que la primera termine.
-3. Al continuar, la segunda ya ve la cita de la primera: recibe al otro veterinario o, si no queda ninguno, el mensaje de que no hay veterinario disponible.
+3. Al continuar, la segunda ya ve la cita de la primera: recibe al otro veterinario o, si no queda ninguno, el mensaje de que no hay veterinario disponible. Si las dos solicitudes eran de la misma mascota, recibe el mensaje de que ya tiene una cita.
 
-El candado se suelta solo cuando termina la transacción, y solo hace esperar a quienes piden ese mismo horario. El índice `citas_sin_doble_reserva` queda como segunda protección, para las citas que se inserten directamente en la tabla.
+El candado se suelta solo cuando termina la transacción, y solo hace esperar a quienes piden ese mismo horario. Los índices `citas_sin_doble_reserva` y `citas_una_por_mascota_y_horario` quedan como segunda protección, para las citas que se inserten directamente en la tabla.
 
 ### `cancelar_cita(p_id_cita text)`
 
@@ -275,6 +280,8 @@ select * from cancelar_cita('C-0040');
 | Ya estaba cancelada | `La cita C-0040 ya estaba cancelada.` |
 | Ya fue atendida | `La cita C-0001 ya fue atendida y no se puede cancelar.` |
 | Quedó como inasistencia | `La cita C-0003 quedó como inasistencia y no se puede cancelar.` |
+
+**Cambios simultáneos.** La función lee la cita con `for update`, que reserva esa fila hasta que termina la transacción. Si otra conexión está cambiando la misma cita en ese instante (el personal la marca como atendida, o llega otra cancelación), la función espera a que termine y decide con el estado definitivo. Así una cita que acaba de ser atendida no termina cancelada, y de dos cancelaciones simultáneas solo la primera tiene éxito.
 
 ### `formato_id(p_prefijo text, p_numero bigint, p_ancho integer)`
 
@@ -388,7 +395,7 @@ OK      esquema.sql
 OK      datos-de-prueba.sql
 OK      pruebas/utilidades.sql
 OK      01-esquema.sql (34 comprobaciones)
-OK      02-agendar-cita.sql (30 comprobaciones)
+OK      02-agendar-cita.sql (33 comprobaciones)
 OK      03-disponibilidad.sql (19 comprobaciones)
 OK      04-cancelar-cita.sql (13 comprobaciones)
 OK      05-proximas-dosis.sql (26 comprobaciones)
@@ -396,7 +403,8 @@ OK      06-recordatorios.sql (6 comprobaciones)
 OK      07-datos-de-prueba.sql (22 comprobaciones)
 OK      08-hora-de-la-clinica.sql (12 comprobaciones)
 OK      09-reservas-simultaneas.sql (10 comprobaciones)
-Resultado: 9 de 9 archivos de prueba pasaron.
+OK      10-cancelaciones-simultaneas.sql (9 comprobaciones)
+Resultado: 10 de 10 archivos de prueba pasaron.
 ```
 
 Para ver cada comprobación por su nombre:
@@ -467,5 +475,7 @@ Los dos archivos se aplican una sola vez. Al repetirlos se detienen sin cambiar 
 ## Limitaciones conocidas
 
 - **Canal no válido.** Si `agendar_cita` recibe un canal que no está en la lista, la cita no se guarda, pero el rechazo llega con el mensaje de la restricción `citas_canal_valido` y no con uno en español. El canal no lo escribe la persona: lo fija cada pieza (n8n envía `telegram`; el servidor MCP, `mcp`).
+- **Datos vacíos.** Si `agendar_cita` recibe la fecha o la hora vacías, la cita no se guarda, pero el rechazo llega con el mensaje de la restricción de la tabla y no con uno en español. Quien llama a la función debe comprobar antes que tiene los dos datos.
+- **Historial de vacunas incompleto.** La vista cuenta las dosis por filas, no por el número guardado en `dosis`. El historial se debe registrar completo, una fila por cada dosis aplicada: si de un perro solo se guarda la tercera dosis de la múltiple, la vista la cuenta como una y calcula la siguiente a 21 días.
 - **Nombres de vacuna.** `vacunas_aplicadas.vacuna` no se valida contra el plan. Una dosis guardada con otro nombre (por ejemplo `Rabia` o `múltiple`) no entra en el cálculo de la vista.
 - **El candado supone el modo de transacción normal de PostgreSQL** (`read committed`), que es el que usan n8n y el servidor MCP si no se cambia. En un modo más estricto, la segunda solicitud no vería la cita de la primera después de esperar, y la rechazaría el índice único con un error de clave duplicada. En ningún caso quedan dos citas en el mismo horario.
