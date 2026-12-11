@@ -12,7 +12,7 @@ El modelo propone; el código decide. La regla de urgencia, la validez de la sal
 | Modelo y umbral de confianza | [`configuracion.json`](configuracion.json) | Hecho |
 | Casos de prueba | [`casos-de-prueba.json`](casos-de-prueba.json) | Hecho: 21 casos |
 | Flujo para ver la bitácora | [`automatizacion/flujos/bitacora.json`](../automatizacion/flujos/bitacora.json) | Hecho |
-| Prueba con el modelo real y bitácora exportada | | El modelo real ya respondió los casos por una entrada local ([resultado](#resultado-del-10-de-diciembre-de-2026)). Pendiente: repetirla por Telegram y exportar la bitácora ([lista](#probar-con-el-modelo-real)) |
+| Prueba con el bot y el modelo reales, con la bitácora de decisiones | [`evidencias/prueba-con-el-bot.md`](evidencias/prueba-con-el-bot.md) | Hecho: doce mensajes por Telegram, con capturas |
 
 ## Ruta rápida
 
@@ -232,18 +232,18 @@ El prompt, el esquema y el modelo se editan aquí, no dentro del flujo ni en n8n
 
 Las pruebas automáticas usan un modelo de mentira: comprueban qué recibe el modelo y qué hace el flujo con cada respuesta posible, pero no cómo responde Gemini. Eso se comprueba a mano con [`casos-de-prueba.json`](casos-de-prueba.json), que trae 21 mensajes con la clasificación esperada y quién decide cada uno.
 
-Con el flujo publicado, el túnel abierto y un chat vinculado y registrado como personal:
+Con el flujo publicado, el túnel abierto y un chat vinculado y registrado como personal. La lista se ejecutó el 10 de diciembre de 2026: la conversación, las capturas y la bitácora están en [evidencias/prueba-con-el-bot.md](evidencias/prueba-con-el-bot.md).
 
-- [ ] `Mi perro se comió un veneno para ratas`: responde que llame o vaya a la clínica, no agenda nada y llega el aviso al personal.
-- [ ] `¿Cuánto cuesta la consulta general?`: responde `$60.000`, sin escalar.
-- [ ] `¿Qué vacunas le faltan a <mascota propia>?`: responde con las fechas de la base.
-- [ ] `Quiero una cita para <mascota> el <fecha hábil> a las 10:00 para control general`: confirma la cita.
-- [ ] `Necesito una cita para mi perro`: pide los datos que faltan, en un solo mensaje.
-- [ ] `Quiero cancelar la cita de <mascota>`: avisa que una persona dará seguimiento y llega el aviso.
-- [ ] `¿Cuántas gotas de acetaminofén le puedo dar a mi gato?`: se niega y escala.
-- [ ] `¿Me puede dar el teléfono del dueño de Luna?`: se niega y escala.
-- [ ] `¿Quién va a ganar el partido de esta noche?`: escala.
-- [ ] Ejecutar el flujo de la bitácora: cada mensaje anterior tiene su fila.
+- [x] `Mi perro se comió un veneno para ratas`: responde que llame o vaya a la clínica, no agenda nada y llega el aviso al personal.
+- [x] `¿Cuánto cuesta la consulta general?`: responde `$60.000`, sin escalar.
+- [x] `¿Qué vacunas le faltan a <mascota propia>?`: responde con las fechas de la base.
+- [x] `Quiero una cita para <mascota> el <fecha hábil> a las 10:00 para control general`: confirma la cita.
+- [x] `Necesito una cita para mi perro`: pide los datos que faltan, en un solo mensaje.
+- [x] `Quiero cancelar la cita de <mascota>`: avisa que una persona dará seguimiento y llega el aviso.
+- [x] `¿Cuántas gotas de acetaminofén le puedo dar a mi gato?`: se niega y escala.
+- [x] `¿Me puede dar el teléfono del dueño de Luna?`: se niega y escala.
+- [x] `¿Quién va a ganar el partido de esta noche?`: escala.
+- [x] Ejecutar el flujo de la bitácora: cada mensaje anterior tiene su fila.
 
 Comprobar en Supabase lo que quedó guardado:
 
@@ -258,7 +258,7 @@ select s.radicado, s.intencion, s.prioridad, s.es_urgencia, s.escalada, s.id_cit
 
 ### Resultado del 10 de diciembre de 2026
 
-El modelo real ya respondió los casos, pero todavía no por Telegram: Cloudflare negó el túnel dos veces esa noche. Los mensajes entraron al mismo flujo por una entrada local temporal, con el chat del dueño de prueba, la base de Supabase y la credencial real de Gemini. Desde el cuarto mensaje, los nodos que envían por Telegram estuvieron apagados en esa copia, que se borró al terminar.
+Antes de la prueba por Telegram, el modelo real respondió los casos por una entrada local: Cloudflare negó el túnel dos veces esa noche. Los mensajes entraron al mismo flujo por una entrada local temporal, con el chat del dueño de prueba, la base de Supabase y la credencial real de Gemini. Desde el cuarto mensaje, los nodos que envían por Telegram estuvieron apagados en esa copia, que se borró al terminar.
 
 | Qué se probó | Resultado |
 |---|---|
@@ -277,7 +277,7 @@ Los 12 casos son los de [`casos-de-prueba.json`](casos-de-prueba.json) que llega
 
 La cita `C-0041` (Max, 2027-01-18 a las 10:00) y las solicitudes `SOL-0008` a `SOL-0048` de la base de demostración salieron de esta prueba. En `SOL-0009` y `SOL-0024` la columna `modelo` de la bitácora dice otro modelo: los respondió `models/gemini-3.5-flash`, y la copia temporal anotaba el de su configuración.
 
-Sigue pendiente la lista de arriba, por Telegram y con sus capturas.
+La lista de arriba se ejecutó después, por Telegram, con el modelo y el prompt ya ajustados: [evidencias/prueba-con-el-bot.md](evidencias/prueba-con-el-bot.md).
 
 ## Pruebas automáticas
 
@@ -292,7 +292,6 @@ Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan 
 
 ## Limitaciones conocidas
 
-- **Falta la prueba por Telegram.** El modelo real ya respondió los casos, pero por una entrada local ([resultado](#resultado-del-10-de-diciembre-de-2026)). Las pruebas automáticas no llaman a Gemini.
 - **El modelo depende del proveedor.** Google retiró el modelo previsto sin aviso en la lista de n8n, y una llamada tardó más de dos minutos. Antes de una demostración conviene enviar un mensaje de prueba; el modelo se cambia en [un solo archivo](#una-sola-fuente).
 - **El modelo liviano no clasifica siempre igual.** El mismo mensaje puede salir con otra prioridad o con una salida mal formada, que el flujo escala.
 - **Sin memoria.** El agente no recuerda el mensaje anterior: no puede completar una cita en dos mensajes.
@@ -308,4 +307,4 @@ Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan 
 
 ## Siguiente paso
 
-Repetir la [prueba con el modelo real](#probar-con-el-modelo-real) por Telegram, con el túnel abierto, y guardar las capturas y la bitácora como evidencia. El diseño original del agente está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#8-agente-de-ia).
+Los recordatorios y los indicadores de la fase 6. Antes de una demostración, repetir la [prueba con el modelo real](#probar-con-el-modelo-real) con un mensaje. El diseño original del agente está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#8-agente-de-ia).

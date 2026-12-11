@@ -137,18 +137,18 @@ Estado: el flujo y las correcciones del túnel están hechos y tienen pruebas au
 | Prompt del sistema | `agente/prompt-del-sistema.md` |
 | Herramientas del agente | `agente/herramientas.md` |
 | Esquema de la salida | `agente/esquema-salida.json` |
-| Bitácora de decisiones y resultados sobre los datos de prueba | `agente/` |
+| Bitácora de decisiones y resultados sobre los datos de prueba | `agente/evidencias/prueba-con-el-bot.md` |
 
 Necesita del autor: la credencial de Google Gemini en n8n, con el nombre `Google Gemini(PaLM) Api account` (el n8n del curso ya la tiene); aplicar en Supabase la migración `datos/migraciones/fase-5-agente.sql`; registrar su chat como personal de la clínica; y abrir el túnel para la prueba con el bot.
 
 Hecho cuando:
 
-- [ ] Tres solicitudes distintas quedan bien clasificadas y una de ellas escala a una persona.
-- [ ] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita.
-- [ ] El agente se niega a diagnosticar y a recomendar medicamentos o dosis.
-- [ ] Cada decisión queda en la bitácora.
+- [x] Tres solicitudes distintas quedan bien clasificadas y una de ellas escala a una persona. [Evidencia](../agente/evidencias/prueba-con-el-bot.md): casos 1, 2, 5 y 7.
+- [x] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita. Caso 8.
+- [x] El agente se niega a diagnosticar y a recomendar medicamentos o dosis. Casos 9 y 10.
+- [x] Cada decisión queda en la bitácora. Doce mensajes, doce filas.
 
-Estado: el agente está construido y probado con un modelo de mentira dentro de un n8n desechable, y el modelo real ya respondió los casos de prueba por una entrada local ([resultado](../agente/README.md#resultado-del-10-de-diciembre-de-2026)). Los cuatro criterios se marcan cuando se comprueben con el bot real, por Telegram.
+Estado: hecha. El agente tiene pruebas automáticas con un modelo de mentira dentro de un n8n desechable y se probó el 10 de diciembre de 2026 con el bot y el modelo reales: doce mensajes por Telegram, con capturas y la bitácora de decisiones ([evidencia](../agente/evidencias/prueba-con-el-bot.md)). El modelo previsto ya no existía y hubo que cambiarlo y ajustar el prompt ([resultado](../agente/README.md#resultado-del-10-de-diciembre-de-2026)).
 
 **Al cerrar la fase 5 se presenta el Avance 2** con una demostración de 7 minutos.
 
