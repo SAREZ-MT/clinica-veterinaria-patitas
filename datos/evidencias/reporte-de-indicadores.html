@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Indicadores · Clínica Veterinaria Patitas</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; width: min(46rem, 100%); color: #1f2933; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.15rem; margin-top: 2rem; }
+p { color: #52606d; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #cbd2d9; padding: 0.4rem 0.6rem; text-align: left; }
+th { background: #f5f7fa; }
+</style>
+</head>
+<body>
+<h1>Indicadores de la Clínica Veterinaria Patitas</h1>
+<p>Hora de la clínica en que se generó: 2026-12-11 15:38.</p>
+<section id="citas-por-semana">
+<h2>1. Citas por semana</h2>
+<p>Citas no canceladas, agrupadas por semana. Cada semana se nombra por su lunes.</p>
+<table>
+<thead><tr><th>Semana</th><th>Citas</th></tr></thead>
+<tbody>
+<tr><td>2026-11-02</td><td>5</td></tr>
+<tr><td>2026-11-09</td><td>5</td></tr>
+<tr><td>2026-11-16</td><td>5</td></tr>
+<tr><td>2026-11-23</td><td>5</td></tr>
+<tr><td>2026-11-30</td><td>5</td></tr>
+<tr><td>2026-12-07</td><td>4</td></tr>
+<tr><td>2026-12-14</td><td>9</td></tr>
+<tr><td>2027-01-18</td><td>1</td></tr>
+</tbody>
+</table>
+</section>
+<section id="inasistencia">
+<h2>2. Porcentaje de inasistencia</h2>
+<p>Inasistencias ÷ (citas atendidas + inasistencias) × 100. No cuentan las citas programadas ni las canceladas.</p>
+<table>
+<thead><tr><th>Citas atendidas</th><th>Inasistencias</th><th>Porcentaje de inasistencia</th></tr></thead>
+<tbody>
+<tr><td>19</td><td>6</td><td>24,0 %</td></tr>
+</tbody>
+</table>
+</section>
+<section id="vacunas">
+<h2>3. Vacunas al día frente a vencidas</h2>
+<p>Mascotas sin ninguna vacuna vencida frente a mascotas con al menos una. Una vacuna sin registro no cuenta como vencida.</p>
+<table>
+<thead><tr><th>Mascotas sin ninguna vacuna vencida</th><th>Mascotas con al menos una vacuna vencida</th></tr></thead>
+<tbody>
+<tr><td>23</td><td>13</td></tr>
+</tbody>
+</table>
+</section>
+<section id="recordatorios">
+<h2>4. Recordatorios enviados</h2>
+<p>Mensajes que Telegram aceptó, por semana y por tipo. Cada semana se nombra por su lunes.</p>
+<table>
+<thead><tr><th>Semana</th><th>Tipo</th><th>Enviados</th></tr></thead>
+<tbody>
+<tr><td>2026-12-07</td><td>Recordatorio de cita (24 horas antes)</td><td>2</td></tr>
+<tr><td>2026-12-07</td><td>Aviso de vacuna (7 días antes)</td><td>1</td></tr>
+</tbody>
+</table>
+</section>
+<p>Esta página solo muestra conteos: no incluye nombres, documentos, teléfonos ni direcciones.</p>
+</body>
+</html>
