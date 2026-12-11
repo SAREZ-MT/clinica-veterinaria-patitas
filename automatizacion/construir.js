@@ -20,6 +20,12 @@ import { fileURLToPath } from "node:url";
 
 export const RUTA_FLUJO = fileURLToPath(new URL("flujos/solicitudes.json", import.meta.url));
 export const RUTA_BITACORA = fileURLToPath(new URL("flujos/bitacora.json", import.meta.url));
+export const RUTA_RECORDATORIO_DE_CITA = fileURLToPath(new URL("flujos/recordatorio-de-cita.json", import.meta.url));
+export const RUTA_AVISO_DE_VACUNA = fileURLToPath(new URL("flujos/aviso-de-vacuna.json", import.meta.url));
+export const RUTA_INDICADORES = fileURLToPath(new URL("flujos/indicadores.json", import.meta.url));
+
+/** El archivo con las consultas de los cuatro indicadores. Es su única fuente: aquí no se copia ninguna. */
+const INDICADORES = "../datos/indicadores.sql";
 
 /** Nodo del flujo de solicitudes → archivo del que sale su código o su consulta. */
 export const FUENTES = {
@@ -48,6 +54,34 @@ export const FUENTES = {
 /** Nodo del flujo de la bitácora → archivo del que sale su consulta. */
 export const FUENTES_DE_LA_BITACORA = {
   "Últimas decisiones": "consultas/ultimas-decisiones.sql",
+};
+
+/** Nodo del flujo del recordatorio de cita → archivo del que sale su consulta o su código. */
+export const FUENTES_DEL_RECORDATORIO_DE_CITA = {
+  "Registrar los recordatorios": "consultas/recordatorios-de-cita.sql",
+  "Redactar los recordatorios": "codigo/redactar-recordatorios.js",
+  "Marcar como enviado": "consultas/marcar-recordatorio-enviado.sql",
+};
+
+/** Nodo del flujo del aviso de vacuna → archivo del que sale su consulta o su código. */
+export const FUENTES_DEL_AVISO_DE_VACUNA = {
+  "Registrar los avisos": "consultas/avisos-de-vacuna.sql",
+  "Redactar los avisos": "codigo/redactar-avisos-de-vacuna.js",
+  // Los dos flujos marcan el envío con la misma consulta.
+  "Marcar como enviado": "consultas/marcar-recordatorio-enviado.sql",
+};
+
+/**
+ * Nodo del flujo de indicadores → de dónde sale su consulta o su código.
+ * «archivo#nombre» es una de las consultas de un archivo que trae varias.
+ */
+export const FUENTES_DE_LOS_INDICADORES = {
+  "Hora de la clínica": "consultas/hora-de-la-clinica.sql",
+  "Citas por semana": `${INDICADORES}#citas_por_semana`,
+  "Porcentaje de inasistencia": `${INDICADORES}#porcentaje_de_inasistencia`,
+  "Vacunas al día y vencidas": `${INDICADORES}#vacunas_al_dia_y_vencidas`,
+  "Recordatorios enviados": `${INDICADORES}#recordatorios_enviados`,
+  "Armar la página": "codigo/armar-indicadores.js",
 };
 
 /** Lo que define al agente, en la carpeta agente/ del repositorio. */
@@ -111,6 +145,29 @@ function modulo(ruta, incluidos) {
 }
 
 /**
+ * Las consultas de un archivo que trae varias, como datos/indicadores.sql, por su nombre.
+ *
+ * Cada consulta lleva encima una línea «-- nombre: ...» y termina en punto y
+ * coma; en el archivo no hay otro punto y coma. De cada una se quitan las
+ * líneas de comentario: queda la sentencia sola, sin el punto y coma, que es
+ * como la recibe un nodo de Postgres.
+ *
+ * @param {string} ruta El archivo, desde la carpeta de este script.
+ * @returns {Record<string, string>}
+ */
+export function consultasConNombre(ruta) {
+  const trozos = leer(ruta).split(";");
+  if (trozos.pop().trim() !== "") throw new Error(`${ruta}: la última consulta no termina en punto y coma.`);
+  return Object.fromEntries(
+    trozos.map((trozo) => {
+      const [, nombre] = /^-- nombre: (\w+)$/m.exec(trozo) ?? [];
+      if (!nombre) throw new Error(`${ruta}: cada punto y coma debe cerrar una consulta que tenga su línea «-- nombre: ...».`);
+      return [nombre, trozo.replace(/^[ \t]*--.*\n/gm, "").trim()];
+    }),
+  );
+}
+
+/**
  * El texto que lleva un nodo: su consulta, o su código con lo que importa y la llamada final.
  *
  * De la consulta se quita el comentario inicial, que explica el archivo. No es
@@ -119,6 +176,12 @@ function modulo(ruta, incluidos) {
  * entrega nada y el flujo se detiene sin responder.
  */
 export function fuenteDelNodo(ruta) {
+  const [archivo, nombre] = ruta.split("#");
+  if (nombre) {
+    const consulta = consultasConNombre(archivo)[nombre];
+    if (!consulta) throw new Error(`${archivo} no tiene una consulta llamada «${nombre}».`);
+    return consulta;
+  }
   if (ruta.endsWith(".sql")) return leer(ruta).replace(/^(--.*\n)+/, "").trim();
   // Cada archivo de nodo define «nodo»: lo que n8n ejecuta con sus datos.
   return `${modulo(ruta, new Set())}return nodo({ $input, $ });`;
@@ -148,6 +211,9 @@ const DEL_AGENTE = {
 export const FLUJOS = [
   { ruta: RUTA_FLUJO, nombre: "flujos/solicitudes.json", fuentes: FUENTES, delAgente: DEL_AGENTE },
   { ruta: RUTA_BITACORA, nombre: "flujos/bitacora.json", fuentes: FUENTES_DE_LA_BITACORA, delAgente: {} },
+  { ruta: RUTA_RECORDATORIO_DE_CITA, nombre: "flujos/recordatorio-de-cita.json", fuentes: FUENTES_DEL_RECORDATORIO_DE_CITA, delAgente: {} },
+  { ruta: RUTA_AVISO_DE_VACUNA, nombre: "flujos/aviso-de-vacuna.json", fuentes: FUENTES_DEL_AVISO_DE_VACUNA, delAgente: {} },
+  { ruta: RUTA_INDICADORES, nombre: "flujos/indicadores.json", fuentes: FUENTES_DE_LOS_INDICADORES, delAgente: {} },
 ];
 
 /** El nodo con el marcador en lugar del identificador que sus credenciales tienen en un n8n concreto. */
@@ -178,7 +244,8 @@ export function construir(leido, { fuentes, delAgente } = FLUJOS[0]) {
     let parameters = delAgente[nodo.name]?.(nodo.parameters) ?? nodo.parameters;
     const ruta = fuentes[nodo.name];
     if (ruta) {
-      parameters = { ...parameters, [ruta.endsWith(".sql") ? "query" : "jsCode"]: fuenteDelNodo(ruta) };
+      // La ruta de una consulta puede terminar en «#nombre»: lo que cuenta es el archivo.
+      parameters = { ...parameters, [ruta.split("#")[0].endsWith(".sql") ? "query" : "jsCode"]: fuenteDelNodo(ruta) };
     }
     return parameters === nodo.parameters ? nodo : { ...nodo, parameters };
   });

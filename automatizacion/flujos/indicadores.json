@@ -1,0 +1,275 @@
+{
+  "name": "Clínica Patitas · Indicadores",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "indicadores",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b38e5e69-98fb-4512-b35b-5e78812e8a7e",
+      "name": "Pedir el reporte",
+      "notesInFlow": true,
+      "notes": "Atiende GET /webhook/indicadores mientras el flujo esté publicado. No recibe datos: cualquier parámetro se ignora.",
+      "webhookId": "e09097d9-0cdd-4287-9556-aae2f15d68f0"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select to_char(ahora(), 'YYYY-MM-DD HH24:MI') as generado_en",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        0
+      ],
+      "id": "ad4d1669-1e2e-4655-ae4c-0f5b342e94b5",
+      "name": "Hora de la clínica",
+      "notesInFlow": true,
+      "notes": "La hora en que se genera el reporte, del reloj de la clínica y no del de n8n.",
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select to_char(date_trunc('week', c.fecha::timestamp), 'YYYY-MM-DD') as semana,\n       count(*)::integer as citas\n  from citas c\n where c.estado <> 'cancelada'\n group by date_trunc('week', c.fecha::timestamp)\n order by date_trunc('week', c.fecha::timestamp)",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        440,
+        0
+      ],
+      "id": "9b547349-0ce6-4cc7-bb0d-de75ac36f3b6",
+      "name": "Citas por semana",
+      "notesInFlow": true,
+      "notes": "Indicador 1, de datos/indicadores.sql: citas no canceladas por semana.",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select count(*) filter (where c.estado = 'atendida')::integer   as atendidas,\n       count(*) filter (where c.estado = 'no_asistio')::integer as no_asistio,\n       round(100.0 * count(*) filter (where c.estado = 'no_asistio')\n             / nullif(count(*) filter (where c.estado in ('atendida', 'no_asistio')), 0), 1) as porcentaje_inasistencia\n  from citas c",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        0
+      ],
+      "id": "d540e75a-bb61-4e20-8f07-9edacb00fa1d",
+      "name": "Porcentaje de inasistencia",
+      "notesInFlow": true,
+      "notes": "Indicador 2, de datos/indicadores.sql: inasistencias sobre citas atendidas más inasistencias.",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select count(*) filter (where not m.con_vencida)::integer as al_dia,\n       count(*) filter (where m.con_vencida)::integer     as con_vencidas\n  from (select p.id_mascota,\n               bool_or(p.estado = 'vencida') as con_vencida\n          from v_proximas_dosis p\n         group by p.id_mascota) m",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        0
+      ],
+      "id": "9d735ee5-12b0-45ca-ba8b-894c9a0e583c",
+      "name": "Vacunas al día y vencidas",
+      "notesInFlow": true,
+      "notes": "Indicador 3, de datos/indicadores.sql: mascotas sin ninguna vacuna vencida frente a mascotas con al menos una.",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select to_char(date_trunc('week', ahora(r.enviado_en)), 'YYYY-MM-DD') as semana,\n       r.tipo,\n       count(*)::integer as enviados\n  from recordatorios r\n where r.enviado_en is not null\n group by date_trunc('week', ahora(r.enviado_en)), r.tipo\n order by date_trunc('week', ahora(r.enviado_en)), r.tipo",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "5b6c5f53-d2c0-48ce-84e7-77786aa22f8f",
+      "name": "Recordatorios enviados",
+      "notesInFlow": true,
+      "notes": "Indicador 4, de datos/indicadores.sql: recordatorios enviados por semana y por tipo.",
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- codigo/comun.js ----\n// Lo que comparten los nodos Code del flujo de solicitudes.\n// «construir.js» copia este archivo dentro de cada nodo que lo importa.\n\n/** Formato del comando para pedir una cita, tal como se le muestra al dueño. */\nconst FORMATO_CITA = \"/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>\";\n\n/** Respuesta para cualquier fallo inesperado. No lleva detalles técnicos. */\nconst DISCULPA =\n  \"Lo sentimos, no pudimos procesar su mensaje en este momento. Intente de nuevo en unos minutos o comuníquese con la clínica.\";\n\n/**\n * Un ejemplo del comando, con la mascota del dueño cuando se conoce.\n * La fecha es fija: es solo una muestra del formato y la base decide si sirve.\n *\n * @param {{ id_mascota: string, nombre: string }} [mascota]\n */\nfunction ejemploDeCita(mascota) {\n  // Un nombre con espacios no cabe en el comando: ahí se usa el identificador.\n  const termino = !mascota ? \"Luna\" : /\\s/.test(mascota.nombre) ? mascota.id_mascota : mascota.nombre;\n  return `/cita ${termino} 2027-01-18 10:00 Control general`;\n}\n\n/** Las dos líneas que recuerdan cómo se escribe el comando. */\nfunction formatoYEjemplo(mascota) {\n  return `Formato: ${FORMATO_CITA}\\nEjemplo: ${ejemploDeCita(mascota)}`;\n}\n\n/** Línea con la que toda respuesta lleva el radicado de la solicitud. */\nfunction lineaDeRadicado(radicado) {\n  return `Número de radicado: ${radicado}`;\n}\n\n/** Cita entre comillas algo que escribió el dueño; si es muy largo, lo recorta. */\nfunction entreComillas(texto) {\n  const letras = Array.from(String(texto));\n  return `«${letras.length > 40 ? `${letras.slice(0, 40).join(\"\")}…` : letras.join(\"\")}»`;\n}\n\n/**\n * El nodo «Responder» envía los mensajes en modo HTML. Aquí se escapan los\n * tres caracteres con significado en ese modo, para que nada de lo que escribe\n * el dueño o devuelve la base se interprete como formato.\n */\nfunction escaparHtml(texto) {\n  return String(texto).replaceAll(\"&\", \"&amp;\").replaceAll(\"<\", \"&lt;\").replaceAll(\">\", \"&gt;\");\n}\n\n/**\n * Lo que recibe el nodo «Responder»: el chat y el texto listo para enviar.\n * Toda respuesta del flujo se arma con esta función.\n */\nfunction mensajeParaTelegram(chatId, texto) {\n  return { chat_id: chatId, respuesta: escaparHtml(texto) };\n}\n\n// ---- codigo/armar-indicadores.js ----\n// Nodo «Armar la página» del flujo de indicadores: escribe la página HTML del\n// reporte con lo que devolvieron las cuatro consultas de datos/indicadores.sql.\n//\n// Aquí no se calcula nada: ni conteos, ni porcentajes, ni fechas. Los números\n// vienen de la base y la hora, del reloj de la clínica. La página solo muestra\n// conteos: no recibe nombres, documentos, teléfonos ni direcciones.\n\n\n/** Lo que se escribe cuando un indicador no tiene con qué calcularse. */\nconst SIN_DATOS = \"sin datos\";\n\n/** Cómo nombra la página cada tipo de recordatorio. */\nconst TIPO_DE_RECORDATORIO = {\n  cita_24h: \"Recordatorio de cita (24 horas antes)\",\n  vacuna_7d: \"Aviso de vacuna (7 días antes)\",\n};\n\nconst ESTILO = [\n  \"body { font-family: system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; width: min(46rem, 100%); color: #1f2933; }\",\n  \"h1 { font-size: 1.6rem; }\",\n  \"h2 { font-size: 1.15rem; margin-top: 2rem; }\",\n  \"p { color: #52606d; }\",\n  \"table { border-collapse: collapse; width: 100%; }\",\n  \"th, td { border: 1px solid #cbd2d9; padding: 0.4rem 0.6rem; text-align: left; }\",\n  \"th { background: #f5f7fa; }\",\n].join(\"\\n\");\n\n/** ¿Tiene el dato un valor? Un campo vacío de la base o un elemento sin ese campo no lo tienen. */\nconst hay = (valor) => valor !== null && valor !== undefined;\n\n/** Un valor de la base como texto de la página. Todo lo que se imprime pasa por aquí. */\nconst texto = (valor) => (hay(valor) ? escaparHtml(valor) : SIN_DATOS);\n\n/** Un porcentaje con coma decimal. La base ya lo entrega redondeado a un decimal. */\nconst porcentaje = (valor) => (hay(valor) ? `${escaparHtml(String(valor).replace(\".\", \",\"))} %` : SIN_DATOS);\n\n/**\n * Una tabla con sus títulos. Sin filas, una sola celda dice que no hay datos.\n *\n * @param {string[]} titulos\n * @param {string[][]} filas Las celdas, ya escapadas.\n */\nfunction tabla(titulos, filas) {\n  const cuerpo = filas.length > 0\n    ? filas.map((celdas) => `<tr>${celdas.map((celda) => `<td>${celda}</td>`).join(\"\")}</tr>`)\n    : [`<tr><td colspan=\"${titulos.length}\">${SIN_DATOS}</td></tr>`];\n  return [\n    \"<table>\",\n    `<thead><tr>${titulos.map((titulo) => `<th>${titulo}</th>`).join(\"\")}</tr></thead>`,\n    \"<tbody>\",\n    ...cuerpo,\n    \"</tbody>\",\n    \"</table>\",\n  ].join(\"\\n\");\n}\n\n/** Una sección de la página: el indicador, cómo se calcula y su tabla. */\nfunction seccion(id, titulo, formula, contenido) {\n  return [`<section id=\"${id}\">`, `<h2>${titulo}</h2>`, `<p>${formula}</p>`, contenido, \"</section>\"].join(\"\\n\");\n}\n\n/**\n * La página del reporte.\n *\n * Cuando una consulta no devuelve filas, n8n entrega en su lugar un elemento\n * vacío: por eso solo cuentan como filas los elementos que traen su primer campo.\n *\n * @param {object} datos\n * @param {string} [datos.generado_en] La hora de la clínica, AAAA-MM-DD HH:MM.\n * @param {{ semana: string, citas: number }[]} [datos.citasPorSemana]\n * @param {{ atendidas: number, no_asistio: number, porcentaje_inasistencia: string | null }} [datos.inasistencia]\n * @param {{ al_dia: number, con_vencidas: number }} [datos.vacunas]\n * @param {{ semana: string, tipo: string, enviados: number }[]} [datos.recordatorios]\n * @returns {string} El documento HTML completo.\n */\nfunction paginaDeIndicadores({ generado_en, citasPorSemana = [], inasistencia, vacunas, recordatorios = [] } = {}) {\n  return [\n    \"<!DOCTYPE html>\",\n    '<html lang=\"es\">',\n    \"<head>\",\n    '<meta charset=\"utf-8\">',\n    '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">',\n    \"<title>Indicadores · Clínica Veterinaria Patitas</title>\",\n    `<style>\\n${ESTILO}\\n</style>`,\n    \"</head>\",\n    \"<body>\",\n    \"<h1>Indicadores de la Clínica Veterinaria Patitas</h1>\",\n    `<p>Hora de la clínica en que se generó: ${texto(generado_en)}.</p>`,\n    seccion(\n      \"citas-por-semana\",\n      \"1. Citas por semana\",\n      \"Citas no canceladas, agrupadas por semana. Cada semana se nombra por su lunes.\",\n      tabla(\n        [\"Semana\", \"Citas\"],\n        citasPorSemana.filter((fila) => hay(fila?.semana)).map(({ semana, citas }) => [texto(semana), texto(citas)]),\n      ),\n    ),\n    seccion(\n      \"inasistencia\",\n      \"2. Porcentaje de inasistencia\",\n      \"Inasistencias ÷ (citas atendidas + inasistencias) × 100. No cuentan las citas programadas ni las canceladas.\",\n      tabla(\n        [\"Citas atendidas\", \"Inasistencias\", \"Porcentaje de inasistencia\"],\n        hay(inasistencia?.atendidas)\n          ? [[texto(inasistencia.atendidas), texto(inasistencia.no_asistio), porcentaje(inasistencia.porcentaje_inasistencia)]]\n          : [],\n      ),\n    ),\n    seccion(\n      \"vacunas\",\n      \"3. Vacunas al día frente a vencidas\",\n      \"Mascotas sin ninguna vacuna vencida frente a mascotas con al menos una. Una vacuna sin registro no cuenta como vencida.\",\n      tabla(\n        [\"Mascotas sin ninguna vacuna vencida\", \"Mascotas con al menos una vacuna vencida\"],\n        hay(vacunas?.al_dia) ? [[texto(vacunas.al_dia), texto(vacunas.con_vencidas)]] : [],\n      ),\n    ),\n    seccion(\n      \"recordatorios\",\n      \"4. Recordatorios enviados\",\n      \"Mensajes que Telegram aceptó, por semana y por tipo. Cada semana se nombra por su lunes.\",\n      tabla(\n        [\"Semana\", \"Tipo\", \"Enviados\"],\n        recordatorios\n          .filter((fila) => hay(fila?.semana))\n          .map(({ semana, tipo, enviados }) => [texto(semana), texto(TIPO_DE_RECORDATORIO[tipo] ?? tipo), texto(enviados)]),\n      ),\n    ),\n    \"<p>Esta página solo muestra conteos: no incluye nombres, documentos, teléfonos ni direcciones.</p>\",\n    \"</body>\",\n    \"</html>\",\n    \"\",\n  ].join(\"\\n\");\n}\n\n/** Lo que ejecuta el nodo en n8n: lee lo que entregó cada consulta, por el nombre de su nodo. */\nfunction nodo({ $ }) {\n  const filas = (nombre) => $(nombre).all().map((elemento) => elemento.json);\n  return [\n    {\n      json: {\n        html: paginaDeIndicadores({\n          generado_en: filas(\"Hora de la clínica\")[0]?.generado_en,\n          citasPorSemana: filas(\"Citas por semana\"),\n          inasistencia: filas(\"Porcentaje de inasistencia\")[0],\n          vacunas: filas(\"Vacunas al día y vencidas\")[0],\n          recordatorios: filas(\"Recordatorios enviados\"),\n        }),\n      },\n    },\n  ];\n}\n\nreturn nodo({ $input, $ });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "704a8ca3-29c7-440a-b91a-f4f7e84bf4aa",
+      "name": "Armar la página",
+      "notesInFlow": true,
+      "notes": "Escribe la página con lo que entregó cada consulta. Solo conteos, todo escapado, y «sin datos» donde no hay con qué calcular."
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1540,
+        0
+      ],
+      "id": "ed960b09-32d0-437b-a025-d90a2da15dcd",
+      "name": "Responder con la página",
+      "notesInFlow": true,
+      "notes": "Devuelve la página como HTML."
+    }
+  ],
+  "connections": {
+    "Pedir el reporte": {
+      "main": [
+        [
+          {
+            "node": "Hora de la clínica",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hora de la clínica": {
+      "main": [
+        [
+          {
+            "node": "Citas por semana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Citas por semana": {
+      "main": [
+        [
+          {
+            "node": "Porcentaje de inasistencia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Porcentaje de inasistencia": {
+      "main": [
+        [
+          {
+            "node": "Vacunas al día y vencidas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vacunas al día y vencidas": {
+      "main": [
+        [
+          {
+            "node": "Recordatorios enviados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recordatorios enviados": {
+      "main": [
+        [
+          {
+            "node": "Armar la página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar la página": {
+      "main": [
+        [
+          {
+            "node": "Responder con la página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

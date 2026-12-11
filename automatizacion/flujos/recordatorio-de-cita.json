@@ -1,0 +1,199 @@
+{
+  "name": "Clínica Patitas · Recordatorio de cita",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "15ae672c-8cbe-4554-9f93-00fcf57b2e86",
+      "name": "Cada hora",
+      "notesInFlow": true,
+      "notes": "Se ejecuta solo, cada hora, mientras el flujo esté publicado."
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "id": "ef8f76ff-fcc0-4fad-bb25-955018ef3ece",
+      "name": "Ejecutar a mano",
+      "notesInFlow": true,
+      "notes": "Para una demostración o una prueba: hace lo mismo que el disparador programado, en el momento."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with nuevos as (\n  insert into recordatorios (tipo, dueno_id, id_mascota, id_cita, fecha_objetivo)\n  select 'cita_24h', m.dueno_id, c.id_mascota, c.id_cita, c.fecha\n    from citas c\n    join mascotas m on m.id_mascota = c.id_mascota\n    join duenos d on d.id = m.dueno_id\n   where c.estado = 'programada'\n     and d.telegram_chat_id is not null\n     -- fecha + hora es el momento en que empieza la cita, en hora de la clínica.\n     and c.fecha + c.hora > ahora()\n     and c.fecha + c.hora <= ahora() + interval '24 hours'\n  on conflict (id_cita, tipo) do nothing\n  returning id, id_cita\n),\n-- Lo que esta sentencia acaba de insertar todavía no se ve al leer la tabla:\n-- por eso los pendientes son los nuevos más los que ya estaban sin enviar.\npendientes as (\n  select n.id, n.id_cita from nuevos n\n  union all\n  select r.id, r.id_cita\n    from recordatorios r\n   where r.tipo = 'cita_24h'\n     and r.enviado_en is null\n)\nselect p.id as id_recordatorio,\n       d.telegram_chat_id::text as chat_id,\n       c.id_cita,\n       m.nombre as mascota,\n       c.id_mascota,\n       to_char(c.fecha, 'YYYY-MM-DD') as fecha,\n       to_char(c.hora, 'HH24:MI') as hora,\n       v.nombre as veterinario\n  from pendientes p\n  join citas c on c.id_cita = p.id_cita\n  join mascotas m on m.id_mascota = c.id_mascota\n  join duenos d on d.id = m.dueno_id\n  join veterinarios v on v.id = c.veterinario_id\n where c.estado = 'programada'\n   and c.fecha + c.hora > ahora()\n   and d.telegram_chat_id is not null\n order by c.fecha, c.hora, p.id",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        100
+      ],
+      "id": "8f37cc00-5ce3-4645-be3c-063dc6b507ec",
+      "name": "Registrar los recordatorios",
+      "notesInFlow": true,
+      "notes": "Registra el recordatorio de cada cita programada que empieza en las próximas 24 horas y devuelve los que faltan por enviar. Uno por cita: la base no deja repetirlo.",
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- codigo/comun.js ----\n// Lo que comparten los nodos Code del flujo de solicitudes.\n// «construir.js» copia este archivo dentro de cada nodo que lo importa.\n\n/** Formato del comando para pedir una cita, tal como se le muestra al dueño. */\nconst FORMATO_CITA = \"/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>\";\n\n/** Respuesta para cualquier fallo inesperado. No lleva detalles técnicos. */\nconst DISCULPA =\n  \"Lo sentimos, no pudimos procesar su mensaje en este momento. Intente de nuevo en unos minutos o comuníquese con la clínica.\";\n\n/**\n * Un ejemplo del comando, con la mascota del dueño cuando se conoce.\n * La fecha es fija: es solo una muestra del formato y la base decide si sirve.\n *\n * @param {{ id_mascota: string, nombre: string }} [mascota]\n */\nfunction ejemploDeCita(mascota) {\n  // Un nombre con espacios no cabe en el comando: ahí se usa el identificador.\n  const termino = !mascota ? \"Luna\" : /\\s/.test(mascota.nombre) ? mascota.id_mascota : mascota.nombre;\n  return `/cita ${termino} 2027-01-18 10:00 Control general`;\n}\n\n/** Las dos líneas que recuerdan cómo se escribe el comando. */\nfunction formatoYEjemplo(mascota) {\n  return `Formato: ${FORMATO_CITA}\\nEjemplo: ${ejemploDeCita(mascota)}`;\n}\n\n/** Línea con la que toda respuesta lleva el radicado de la solicitud. */\nfunction lineaDeRadicado(radicado) {\n  return `Número de radicado: ${radicado}`;\n}\n\n/** Cita entre comillas algo que escribió el dueño; si es muy largo, lo recorta. */\nfunction entreComillas(texto) {\n  const letras = Array.from(String(texto));\n  return `«${letras.length > 40 ? `${letras.slice(0, 40).join(\"\")}…` : letras.join(\"\")}»`;\n}\n\n/**\n * El nodo «Responder» envía los mensajes en modo HTML. Aquí se escapan los\n * tres caracteres con significado en ese modo, para que nada de lo que escribe\n * el dueño o devuelve la base se interprete como formato.\n */\nfunction escaparHtml(texto) {\n  return String(texto).replaceAll(\"&\", \"&amp;\").replaceAll(\"<\", \"&lt;\").replaceAll(\">\", \"&gt;\");\n}\n\n/**\n * Lo que recibe el nodo «Responder»: el chat y el texto listo para enviar.\n * Toda respuesta del flujo se arma con esta función.\n */\nfunction mensajeParaTelegram(chatId, texto) {\n  return { chat_id: chatId, respuesta: escaparHtml(texto) };\n}\n\n// ---- codigo/recordatorio.js ----\n// Lo que comparten los dos flujos de recordatorios: el de cita y el de vacuna.\n// «construir.js» copia este archivo dentro de los nodos que lo importan.\n\n\n/** El nombre con que la clínica se presenta: estos mensajes llegan sin que el dueño haya escrito antes. */\nconst CLINICA = \"Clínica Veterinaria Patitas\";\n\n/**\n * Un mensaje por cada recordatorio pendiente que devolvió la consulta.\n *\n * Cuando no hay ninguno pendiente, el nodo de Postgres no entrega una fila\n * sino un elemento que solo dice que la sentencia se ejecutó. Ese elemento no\n * trae recordatorio ni chat, y aquí se descarta: no se le escribe a nadie.\n *\n * @param {object[]} filas Lo que entregó la consulta: `id_recordatorio`, `chat_id` y los datos del mensaje.\n * @param {(fila: object) => string} redactar El texto del mensaje, sin escapar.\n * @returns {{ id_recordatorio: string, chat_id: string, respuesta: string }[]}\n *   Lo que recibe el nodo de Telegram, con el identificador que después se marca como enviado.\n */\nfunction mensajesPendientes(filas, redactar) {\n  return filas\n    .filter((fila) => fila?.id_recordatorio && fila.chat_id)\n    .map((fila) => ({ id_recordatorio: fila.id_recordatorio, ...mensajeParaTelegram(fila.chat_id, redactar(fila)) }));\n}\n\n// ---- codigo/redactar-recordatorios.js ----\n// Nodo «Redactar los recordatorios» del flujo del recordatorio de cita: escribe\n// el mensaje de cada cita que empieza dentro de las próximas 24 horas.\n// Los datos vienen de la base; aquí no se calcula ninguna fecha.\n\n\n/**\n * @param {object} cita La fila de «Registrar los recordatorios».\n * @param {string} cita.id_cita\n * @param {string} cita.mascota El nombre de la mascota.\n * @param {string} cita.id_mascota\n * @param {string} cita.fecha AAAA-MM-DD.\n * @param {string} cita.hora HH:MM.\n * @param {string} cita.veterinario El nombre del veterinario que la atiende.\n * @returns {string} El texto sin escapar.\n */\nfunction textoDelRecordatorio({ id_cita, mascota, id_mascota, fecha, hora, veterinario }) {\n  return [\n    `Le recordamos la cita de su mascota en la ${CLINICA}.`,\n    \"\",\n    `Cita: ${id_cita}`,\n    `Mascota: ${mascota} (${id_mascota})`,\n    `Fecha: ${fecha}`,\n    `Hora: ${hora}`,\n    `Veterinario: ${veterinario}`,\n    \"\",\n    \"Si no puede asistir, escriba por este chat y una persona de la clínica le dará seguimiento.\",\n  ].join(\"\\n\");\n}\n\n/** Un mensaje por cada recordatorio de cita pendiente. */\nfunction recordatoriosDeCita(filas) {\n  return mensajesPendientes(filas, textoDelRecordatorio);\n}\n\n/** Lo que ejecuta el nodo en n8n. */\nfunction nodo({ $input }) {\n  return recordatoriosDeCita($input.all().map((elemento) => elemento.json)).map((json) => ({ json }));\n}\n\nreturn nodo({ $input, $ });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ],
+      "id": "94f148c7-963d-4a77-beb4-43cc897900d5",
+      "name": "Redactar los recordatorios",
+      "notesInFlow": true,
+      "notes": "Un mensaje por recordatorio pendiente, con la mascota, la fecha, la hora, el veterinario y el código de la cita."
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.respuesta }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        100
+      ],
+      "id": "d3cd584b-ea2b-433a-9eba-11124d9f43a1",
+      "name": "Enviar el recordatorio",
+      "notesInFlow": true,
+      "notes": "Si Telegram rechaza un mensaje, sale por la salida de error, que no va a ningún nodo, y los demás siguen.",
+      "webhookId": "7e148775-fd14-4ad2-9db3-2a793fec64f8",
+      "credentials": {
+        "telegramApi": {
+          "id": "1cMdaNx7DCiXJio0",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update recordatorios\n   set enviado_en = now()\n where id = $1::bigint\n   and enviado_en is null\nreturning id as id_recordatorio, tipo",
+        "options": {
+          "queryReplacement": "={{ [$('Redactar los recordatorios').item.json.id_recordatorio] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        0
+      ],
+      "id": "2c73897f-856a-4b9e-9a86-d72f9a0fef38",
+      "name": "Marcar como enviado",
+      "notesInFlow": true,
+      "notes": "Solo llegan los mensajes que Telegram aceptó: a cada uno le anota la fecha de envío.",
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Cada hora": {
+      "main": [
+        [
+          {
+            "node": "Registrar los recordatorios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar a mano": {
+      "main": [
+        [
+          {
+            "node": "Registrar los recordatorios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar los recordatorios": {
+      "main": [
+        [
+          {
+            "node": "Redactar los recordatorios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redactar los recordatorios": {
+      "main": [
+        [
+          {
+            "node": "Enviar el recordatorio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar el recordatorio": {
+      "main": [
+        [
+          {
+            "node": "Marcar como enviado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

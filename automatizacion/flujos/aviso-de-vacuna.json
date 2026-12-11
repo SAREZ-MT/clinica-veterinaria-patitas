@@ -1,0 +1,201 @@
+{
+  "name": "Clínica Patitas · Aviso de vacuna",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0a91dfcd-0191-48ce-bad5-193b66f96d8a",
+      "name": "Cada día a las 8",
+      "notesInFlow": true,
+      "notes": "Se ejecuta solo, todos los días a las 8:00 de la clínica, mientras el flujo esté publicado."
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "id": "89b4efdf-1d33-442e-82f4-1ace21d60f61",
+      "name": "Ejecutar a mano",
+      "notesInFlow": true,
+      "notes": "Para una demostración o una prueba: hace lo mismo que el disparador programado, en el momento."
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with nuevos as (\n  insert into recordatorios (tipo, dueno_id, id_mascota, vacuna, fecha_objetivo)\n  select 'vacuna_7d', m.dueno_id, p.id_mascota, p.vacuna, p.proxima_dosis\n    from v_proximas_dosis p\n    join mascotas m on m.id_mascota = p.id_mascota\n    join duenos d on d.id = m.dueno_id\n   where p.proxima_dosis between hoy() and hoy() + 7\n     and d.telegram_chat_id is not null\n  on conflict (id_mascota, vacuna, fecha_objetivo, tipo) do nothing\n  returning id, id_mascota, vacuna, fecha_objetivo\n),\n-- Lo que esta sentencia acaba de insertar todavía no se ve al leer la tabla:\n-- por eso los pendientes son los nuevos más los que ya estaban sin enviar.\npendientes as (\n  select n.id, n.id_mascota, n.vacuna, n.fecha_objetivo from nuevos n\n  union all\n  select r.id, r.id_mascota, r.vacuna, r.fecha_objetivo\n    from recordatorios r\n   where r.tipo = 'vacuna_7d'\n     and r.enviado_en is null\n)\nselect p.id as id_recordatorio,\n       d.telegram_chat_id::text as chat_id,\n       m.nombre as mascota,\n       p.id_mascota,\n       p.vacuna,\n       to_char(p.fecha_objetivo, 'YYYY-MM-DD') as fecha\n  from pendientes p\n  join mascotas m on m.id_mascota = p.id_mascota\n  join duenos d on d.id = m.dueno_id\n  -- La dosis sigue pendiente para esa fecha: si ya se aplicó, la vista calcula otra.\n  join v_proximas_dosis v on v.id_mascota = p.id_mascota\n                         and v.vacuna = p.vacuna\n                         and v.proxima_dosis = p.fecha_objetivo\n where p.fecha_objetivo between hoy() and hoy() + 7\n   and d.telegram_chat_id is not null\n order by p.fecha_objetivo, p.id",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        240,
+        100
+      ],
+      "id": "13910aaa-5da0-4d99-a313-66ec885dd316",
+      "name": "Registrar los avisos",
+      "notesInFlow": true,
+      "notes": "Registra el aviso de cada dosis que toca entre hoy y dentro de 7 días, según la vista v_proximas_dosis, y devuelve los que faltan por enviar. Uno por dosis: la base no deja repetirlo.",
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- codigo/comun.js ----\n// Lo que comparten los nodos Code del flujo de solicitudes.\n// «construir.js» copia este archivo dentro de cada nodo que lo importa.\n\n/** Formato del comando para pedir una cita, tal como se le muestra al dueño. */\nconst FORMATO_CITA = \"/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>\";\n\n/** Respuesta para cualquier fallo inesperado. No lleva detalles técnicos. */\nconst DISCULPA =\n  \"Lo sentimos, no pudimos procesar su mensaje en este momento. Intente de nuevo en unos minutos o comuníquese con la clínica.\";\n\n/**\n * Un ejemplo del comando, con la mascota del dueño cuando se conoce.\n * La fecha es fija: es solo una muestra del formato y la base decide si sirve.\n *\n * @param {{ id_mascota: string, nombre: string }} [mascota]\n */\nfunction ejemploDeCita(mascota) {\n  // Un nombre con espacios no cabe en el comando: ahí se usa el identificador.\n  const termino = !mascota ? \"Luna\" : /\\s/.test(mascota.nombre) ? mascota.id_mascota : mascota.nombre;\n  return `/cita ${termino} 2027-01-18 10:00 Control general`;\n}\n\n/** Las dos líneas que recuerdan cómo se escribe el comando. */\nfunction formatoYEjemplo(mascota) {\n  return `Formato: ${FORMATO_CITA}\\nEjemplo: ${ejemploDeCita(mascota)}`;\n}\n\n/** Línea con la que toda respuesta lleva el radicado de la solicitud. */\nfunction lineaDeRadicado(radicado) {\n  return `Número de radicado: ${radicado}`;\n}\n\n/** Cita entre comillas algo que escribió el dueño; si es muy largo, lo recorta. */\nfunction entreComillas(texto) {\n  const letras = Array.from(String(texto));\n  return `«${letras.length > 40 ? `${letras.slice(0, 40).join(\"\")}…` : letras.join(\"\")}»`;\n}\n\n/**\n * El nodo «Responder» envía los mensajes en modo HTML. Aquí se escapan los\n * tres caracteres con significado en ese modo, para que nada de lo que escribe\n * el dueño o devuelve la base se interprete como formato.\n */\nfunction escaparHtml(texto) {\n  return String(texto).replaceAll(\"&\", \"&amp;\").replaceAll(\"<\", \"&lt;\").replaceAll(\">\", \"&gt;\");\n}\n\n/**\n * Lo que recibe el nodo «Responder»: el chat y el texto listo para enviar.\n * Toda respuesta del flujo se arma con esta función.\n */\nfunction mensajeParaTelegram(chatId, texto) {\n  return { chat_id: chatId, respuesta: escaparHtml(texto) };\n}\n\n// ---- codigo/recordatorio.js ----\n// Lo que comparten los dos flujos de recordatorios: el de cita y el de vacuna.\n// «construir.js» copia este archivo dentro de los nodos que lo importan.\n\n\n/** El nombre con que la clínica se presenta: estos mensajes llegan sin que el dueño haya escrito antes. */\nconst CLINICA = \"Clínica Veterinaria Patitas\";\n\n/**\n * Un mensaje por cada recordatorio pendiente que devolvió la consulta.\n *\n * Cuando no hay ninguno pendiente, el nodo de Postgres no entrega una fila\n * sino un elemento que solo dice que la sentencia se ejecutó. Ese elemento no\n * trae recordatorio ni chat, y aquí se descarta: no se le escribe a nadie.\n *\n * @param {object[]} filas Lo que entregó la consulta: `id_recordatorio`, `chat_id` y los datos del mensaje.\n * @param {(fila: object) => string} redactar El texto del mensaje, sin escapar.\n * @returns {{ id_recordatorio: string, chat_id: string, respuesta: string }[]}\n *   Lo que recibe el nodo de Telegram, con el identificador que después se marca como enviado.\n */\nfunction mensajesPendientes(filas, redactar) {\n  return filas\n    .filter((fila) => fila?.id_recordatorio && fila.chat_id)\n    .map((fila) => ({ id_recordatorio: fila.id_recordatorio, ...mensajeParaTelegram(fila.chat_id, redactar(fila)) }));\n}\n\n// ---- codigo/redactar-avisos-de-vacuna.js ----\n// Nodo «Redactar los avisos» del flujo del aviso de vacuna: escribe el mensaje\n// de cada dosis que toca dentro de los próximos 7 días.\n// La fecha la calculó la base con el plan de vacunación; aquí solo se escribe.\n\n\n/** Cómo se le nombra al dueño cada vacuna del plan. En la base van sin tildes ni espacios. */\nconst NOMBRE_DE_LA_VACUNA = {\n  multiple: \"múltiple\",\n  rabia: \"rabia\",\n  triple_felina: \"triple felina\",\n};\n\n/** El nombre de una vacuna para el mensaje. Una que no esté en la lista sale como en la base, con espacios. */\nfunction nombreDeLaVacuna(vacuna) {\n  return NOMBRE_DE_LA_VACUNA[vacuna] ?? String(vacuna).replaceAll(\"_\", \" \");\n}\n\n/**\n * @param {object} dosis La fila de «Registrar los avisos».\n * @param {string} dosis.mascota El nombre de la mascota.\n * @param {string} dosis.id_mascota\n * @param {string} dosis.vacuna El nombre de la vacuna en el plan.\n * @param {string} dosis.fecha AAAA-MM-DD: el día en que toca la próxima dosis.\n * @returns {string} El texto sin escapar.\n */\nfunction textoDelAviso({ mascota, id_mascota, vacuna, fecha }) {\n  return [\n    `Aviso de vacunación de la ${CLINICA}.`,\n    \"\",\n    `Mascota: ${mascota} (${id_mascota})`,\n    `Vacuna: ${nombreDeLaVacuna(vacuna)}`,\n    `Fecha de la próxima dosis: ${fecha}`,\n    \"\",\n    \"Para pedir la cita, escriba por este chat.\",\n  ].join(\"\\n\");\n}\n\n/** Un mensaje por cada aviso de vacuna pendiente. */\nfunction avisosDeVacuna(filas) {\n  return mensajesPendientes(filas, textoDelAviso);\n}\n\n/** Lo que ejecuta el nodo en n8n. */\nfunction nodo({ $input }) {\n  return avisosDeVacuna($input.all().map((elemento) => elemento.json)).map((json) => ({ json }));\n}\n\nreturn nodo({ $input, $ });"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        100
+      ],
+      "id": "4fd154b4-8e28-489e-b699-10189b5fe56e",
+      "name": "Redactar los avisos",
+      "notesInFlow": true,
+      "notes": "Un mensaje por aviso pendiente, con la mascota, la vacuna y la fecha que calculó la base."
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.respuesta }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        100
+      ],
+      "id": "848a8c25-cc6f-4d8d-a901-e2f422b3b9a2",
+      "name": "Enviar el aviso",
+      "notesInFlow": true,
+      "notes": "Si Telegram rechaza un mensaje, sale por la salida de error, que no va a ningún nodo, y los demás siguen.",
+      "webhookId": "f9deed3c-9a37-4756-98bb-423f53673940",
+      "credentials": {
+        "telegramApi": {
+          "id": "1cMdaNx7DCiXJio0",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update recordatorios\n   set enviado_en = now()\n where id = $1::bigint\n   and enviado_en is null\nreturning id as id_recordatorio, tipo",
+        "options": {
+          "queryReplacement": "={{ [$('Redactar los avisos').item.json.id_recordatorio] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        960,
+        0
+      ],
+      "id": "a9d0d4d5-03e8-4026-8f6d-294da703bab6",
+      "name": "Marcar como enviado",
+      "notesInFlow": true,
+      "notes": "Solo llegan los mensajes que Telegram aceptó: a cada uno le anota la fecha de envío.",
+      "credentials": {
+        "postgres": {
+          "id": "pendiente-crear-en-n8n",
+          "name": "Supabase Patitas"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Cada día a las 8": {
+      "main": [
+        [
+          {
+            "node": "Registrar los avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar a mano": {
+      "main": [
+        [
+          {
+            "node": "Registrar los avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar los avisos": {
+      "main": [
+        [
+          {
+            "node": "Redactar los avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redactar los avisos": {
+      "main": [
+        [
+          {
+            "node": "Enviar el aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar el aviso": {
+      "main": [
+        [
+          {
+            "node": "Marcar como enviado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota"
+  },
+  "pinData": {}
+}

@@ -8,6 +8,8 @@ Todos los datos son ficticios (Ley 1581 de 2012): los nombres, documentos, telé
 |---|---|
 | [`esquema.sql`](esquema.sql) | Hora de la clínica, tablas, reglas de integridad, plan de vacunación, funciones y vista |
 | [`datos-de-prueba.sql`](datos-de-prueba.sql) | 2 veterinarios, 30 dueños, 36 mascotas, 98 dosis, 39 citas y 8 preguntas frecuentes |
+| [`indicadores.sql`](indicadores.sql) | Las cuatro consultas de los indicadores del caso. Solo leen ([fórmulas y conteo a mano](#indicadores)) |
+| [`preparar-demostracion.sql`](preparar-demostracion.sql) | Deja los datos listos para mostrar los recordatorios en vivo: pone el refuerzo de rabia de Max (M-006) exactamente a 7 días y borra los recordatorios de su dueña, la de la demostración. Se ejecuta en el editor de SQL de Supabase antes de la [sustentación](../docs/guia-de-sustentacion.md#antes-de-empezar) y se puede repetir |
 | [`migraciones/fase-5-agente.sql`](migraciones/fase-5-agente.sql) | Lo que la fase 5 añade a una base que ya tenía el esquema, como la de Supabase ([cómo se aplica](#migraciones)) |
 | [`migraciones/fase-5-agente-deshacer.sql`](migraciones/fase-5-agente-deshacer.sql) | Devuelve la base a como estaba antes de esa migración |
 | [`pruebas/ejecutar.sh`](pruebas/ejecutar.sh) | Ejecuta todas las pruebas en una base desechable |
@@ -16,7 +18,7 @@ Todos los datos son ficticios (Ley 1581 de 2012): los nombres, documentos, telé
 
 El diseño está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#6-modelo-de-datos) y describe lo mismo que hay aquí. Este documento lo detalla.
 
-Pendiente para la fase 6: consultas y reporte de indicadores.
+Las consultas de los indicadores están en [`indicadores.sql`](#indicadores); la página que las muestra la arma un flujo de n8n ([automatizacion/README.md](../automatizacion/README.md#la-página-de-indicadores)).
 
 ## Tablas
 
@@ -460,6 +462,77 @@ Las demás fechas se calculan a partir de `hoy()`, el día de la carga en Cali. 
 
 Si mañana es domingo, las citas de «mañana» quedan para el lunes: la clínica no atiende los domingos.
 
+## Indicadores
+
+`indicadores.sql` trae las cuatro consultas de los indicadores del caso. Es su única fuente: el flujo **Clínica Patitas · Indicadores** de n8n las copia de este archivo y las pruebas las leen de aquí.
+
+Solo leen y solo cuentan. No crean nada en la base, no reciben parámetros y ninguna devuelve nombres, documentos, teléfonos ni direcciones.
+
+| Indicador | Nombre en el archivo | Fórmula | Columnas |
+|---|---|---|---|
+| 1. Citas por semana | `citas_por_semana` | Citas cuyo estado no es `cancelada`, agrupadas por la semana de su fecha | `semana`, `citas` |
+| 2. Porcentaje de inasistencia | `porcentaje_de_inasistencia` | `no_asistio` ÷ (`atendida` + `no_asistio`) × 100, con un decimal | `atendidas`, `no_asistio`, `porcentaje_inasistencia` |
+| 3. Vacunas al día frente a vencidas | `vacunas_al_dia_y_vencidas` | Mascotas sin ninguna vacuna vencida frente a mascotas con al menos una, según [`v_proximas_dosis`](#vista-v_proximas_dosis) | `al_dia`, `con_vencidas` |
+| 4. Recordatorios enviados | `recordatorios_enviados` | Filas de `recordatorios` con `enviado_en`, agrupadas por la semana del envío y por tipo | `semana`, `tipo`, `enviados` |
+
+Para ejecutarlas, pegar el archivo en el editor de SQL de Supabase o usar `psql "$DATABASE_URL" -f datos/indicadores.sql`. No hace falta cargarlo en la base: no define nada.
+
+Cómo se lee cada resultado:
+
+- **Semana.** Va de lunes a domingo y se nombra por la fecha de su lunes, `AAAA-MM-DD`. Una semana sin filas no aparece.
+- **Citas por semana.** Cuenta las citas atendidas, las inasistencias y las programadas, también las de semanas futuras.
+- **Porcentaje de inasistencia.** Las citas programadas y las canceladas no entran: todavía no se sabe si el dueño asistió, o ya no aplica. Si no hay citas atendidas ni inasistencias, el porcentaje queda vacío en lugar de dividir por cero, y la página escribe `sin datos`.
+- **Vacunas.** Cada mascota cuenta una sola vez. Una vacuna `sin_registro` no es una vacuna vencida: la mascota que solo tiene vacunas al día o sin registro cuenta como al día. «Vencida» se decide con `hoy()`, la fecha de Cali.
+- **Recordatorios enviados.** Un recordatorio registrado que Telegram no ha aceptado no cuenta. La semana es la de la hora de Cali en que se envió, no la del servidor.
+
+### Conteo hecho a mano
+
+Con los datos de prueba recién cargados, las consultas deben dar esto. `pruebas/14-indicadores.sql` lo comprueba.
+
+**1. Citas por semana.** Hay 39 citas y 6 están canceladas: 33.
+
+| Semanas | Citas | Canceladas | Resultado |
+|---|---|---|---|
+| Cada una de las 5 semanas pasadas | 6 | 1 | 5 por semana, 25 en total |
+| La próxima semana | 7 | 1 | 6 |
+| Las citas «para mañana» | 2 | 0 | 2 |
+| **Total** | **39** | **6** | **33** |
+
+Las 2 citas de mañana caen en esta semana si los datos se cargaron de lunes a viernes. Si se cargaron un sábado o un domingo, mañana ya es de la próxima semana, que pasa a tener 8.
+
+**2. Porcentaje de inasistencia.** Las citas atendidas y las inasistencias están en las 5 semanas pasadas:
+
+| | Semana −5 | Semana −4 | Semana −3 | Semana −2 | Semana −1 | Total |
+|---|---|---|---|---|---|---|
+| Atendidas | 4 | 4 | 4 | 3 | 4 | 19 |
+| Inasistencias | 1 | 1 | 1 | 2 | 1 | 6 |
+
+6 ÷ (19 + 6) × 100 = **24,0 %**.
+
+**3. Vacunas al día frente a vencidas.** Son 36 mascotas:
+
+| Grupo | Mascotas | Con alguna vencida | Sin ninguna vencida |
+|---|---|---|---|
+| La muestra del enunciado, con fechas fijas que ya pasaron | M-001 a M-005 | 5 | |
+| Al día en todo | M-006 a M-017 | | 12 |
+| Con una dosis dentro de 7 días | M-018 a M-020 | | 3 |
+| Con alguna vacuna vencida | M-021 a M-028 | 8 | |
+| Casos variados, con dosis futuras o vacunas sin registro | M-029 a M-036 | | 8 |
+| **Total** | **36** | **13** | **23** |
+
+**4. Recordatorios enviados.** Los datos de prueba no traen ninguno: la consulta no devuelve filas hasta que un flujo de recordatorios envía el primero. La prueba inserta seis para comprobar el conteo:
+
+| Tipo | Enviado (hora de Cali) | Semana |
+|---|---|---|
+| `cita_24h` | Lunes 2026-11-30, 10:00 | 2026-11-30 |
+| `cita_24h` | Miércoles 2026-12-02, 09:00 | 2026-11-30 |
+| `vacuna_7d` | Jueves 2026-12-03, 08:00 | 2026-11-30 |
+| `vacuna_7d` | Domingo 2026-12-06, 21:00 (lunes 7 a las 02:00 en UTC) | 2026-11-30 |
+| `cita_24h` | Lunes 2026-12-07, 08:00 | 2026-12-07 |
+| `cita_24h` | Sin enviar | No cuenta |
+
+Resultado: en la semana `2026-11-30`, 2 de `cita_24h` y 2 de `vacuna_7d`; en la semana `2026-12-07`, 1 de `cita_24h`.
+
 ## Pruebas
 
 Solo se necesita Docker, con la imagen `postgres:15-alpine` descargada.
@@ -486,7 +559,8 @@ OK      10-cancelaciones-simultaneas.sql (9 comprobaciones)
 OK      11-personal-clinica.sql (11 comprobaciones)
 OK      12-funciones-del-agente.sql (31 comprobaciones)
 OK      13-migracion.sql (8 comprobaciones)
-Resultado: 13 de 13 archivos de prueba pasaron.
+OK      14-indicadores.sql (8 comprobaciones)
+Resultado: 14 de 14 archivos de prueba pasaron.
 ```
 
 Para ver cada comprobación por su nombre:
@@ -499,7 +573,7 @@ Qué hace el script:
 
 1. Levanta un PostgreSQL 15 en un contenedor nuevo, sin puerto publicado y sin volumen.
 2. Aplica `esquema.sql` y después `datos-de-prueba.sql`.
-3. Copia `migraciones/` dentro del contenedor, para la prueba de la migración.
+3. Copia `migraciones/` e `indicadores.sql` dentro del contenedor, para las pruebas que los leen.
 4. Ejecuta cada archivo de prueba, en orden.
 5. Borra el contenedor al terminar, también cuando algo falla.
 
@@ -520,13 +594,14 @@ Termina con código 0 si todo pasó y con 1 si algo falló. Las pruebas nunca to
 | `11-personal-clinica.sql` | La tabla del personal: chat único, RLS sin políticas y la sentencia de registro de este documento |
 | `12-funciones-del-agente.sql` | `fecha_valida`, `hora_valida` y `agendar_cita_de_solicitud`: el formato exacto de la fecha, la cita válida, cada rechazo como dato, la mascota de otro dueño y el texto que intenta cambiar la consulta |
 | `13-migracion.sql` | Que la migración de la fase 5 deja la misma estructura que `esquema.sql`, que se puede repetir sin perder datos y que se puede deshacer |
+| `14-indicadores.sql` | Las cuatro consultas de `indicadores.sql`, leídas del archivo: cada una da lo mismo que el [conteo hecho a mano](#conteo-hecho-a-mano), y el porcentaje queda vacío cuando no hay con qué calcularlo |
 
-Los archivos 01 a 08, 11 y 12 trabajan dentro de una transacción que se deshace al final, así que una prueba no afecta a la siguiente. Una prueba que espera un rechazo comprueba que la sentencia falle y que falle por el motivo esperado.
+Los archivos 01 a 08, 11, 12 y 14 trabajan dentro de una transacción que se deshace al final, así que una prueba no afecta a la siguiente. Una prueba que espera un rechazo comprueba que la sentencia falle y que falle por el motivo esperado.
 
-Dos casos necesitan algo más:
+Tres casos necesitan algo más:
 
 - **Pruebas que dependen de la hora.** Para que den lo mismo a cualquier hora del día, fijan el reloj con `pruebas.fijar_reloj`, que reemplaza `ahora()` por una versión que devuelve siempre el mismo momento. El cambio se deshace con la transacción.
-- **`13-migracion.sql`.** Los archivos de `migraciones/` abren y cierran su propia transacción, así que la prueba no va dentro de una. Se ejecuta al final y deja la base como la encontró: compara la estructura (columnas, restricciones, índices, RLS, funciones y vistas) antes y después.
+- **`13-migracion.sql`.** Los archivos de `migraciones/` abren y cierran su propia transacción, así que la prueba no va dentro de una. Deja la base como la encontró: compara la estructura (columnas, restricciones, índices, RLS, funciones y vistas) antes y después. Por eso la prueba de los indicadores, que va después, encuentra los mismos datos.
 - **`09-reservas-simultaneas.sql`.** Abre dos conexiones más con `dblink`, una extensión incluida en PostgreSQL que se instala solo en la base de pruebas. No usa una pausa fija: consulta `pg_locks` hasta ver que la segunda conexión está esperando el candado. Como cada conexión debe confirmar sus cambios para que las otras los vean, no va dentro de una transacción; al final borra las citas que creó.
 
 ## Cargar en Supabase
@@ -597,3 +672,5 @@ Borra las tres funciones y la tabla `personal_clinica` con los chats registrados
 - **Historial de vacunas incompleto.** La vista cuenta las dosis por filas, no por el número guardado en `dosis`. El historial se debe registrar completo, una fila por cada dosis aplicada: si de un perro solo se guarda la tercera dosis de la múltiple, la vista la cuenta como una y calcula la siguiente a 21 días.
 - **Nombres de vacuna.** `vacunas_aplicadas.vacuna` no se valida contra el plan. Una dosis guardada con otro nombre (por ejemplo `Rabia` o `múltiple`) no entra en el cálculo de la vista.
 - **El candado supone el modo de transacción normal de PostgreSQL** (`read committed`), que es el que usan n8n y el servidor MCP si no se cambia. En un modo más estricto, la segunda solicitud no vería la cita de la primera después de esperar, y la rechazaría el índice único con un error de clave duplicada. En ningún caso quedan dos citas en el mismo horario.
+- **Los indicadores no rellenan las semanas vacías.** Una semana sin citas, o sin recordatorios enviados, no aparece en el resultado en lugar de aparecer con un cero.
+- **Los indicadores no tienen filtro de fechas.** Cuentan todo lo que hay en la base. El porcentaje de inasistencia es el de toda la historia, no el de un mes.

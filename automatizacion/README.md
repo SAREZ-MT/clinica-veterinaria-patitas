@@ -4,12 +4,16 @@
 
 Las reglas de la clínica (domingos, horario, cupos) las aplica la base de datos con `agendar_cita`; el flujo solo revisa la forma de los datos. El agente propone y el código del flujo decide: la regla de urgencia, la validez de la salida del modelo y el paso a una persona no dependen del modelo ([agente/README.md](../agente/README.md)).
 
+Tres flujos más envían los recordatorios programados y publican el reporte de indicadores, sin modelo de lenguaje: [Recordatorios e indicadores](#recordatorios-e-indicadores).
+
 | Contenido | Estado |
 |---|---|
-| Flujo de solicitudes por Telegram, con el agente (`flujos/solicitudes.json`) | Hecho, con 244 pruebas automáticas |
+| Flujo de solicitudes por Telegram, con el agente (`flujos/solicitudes.json`) | Hecho |
 | Flujo para ver la bitácora del agente (`flujos/bitacora.json`) | Hecho |
-| Prueba con el bot real | Comandos de la fase 4: hecha ([evidencias](evidencias/prueba-con-el-bot.md)). Agente con el modelo real: hecha ([evidencias](../agente/evidencias/prueba-con-el-bot.md)) |
-| Flujos programados de recordatorios (cita 24 h, vacuna 7 días) | Pendiente · fase 6 |
+| Flujos programados de recordatorios: cita 24 horas antes (`flujos/recordatorio-de-cita.json`) y vacuna 7 días antes (`flujos/aviso-de-vacuna.json`) | Hecho ([cómo funcionan](#recordatorios-e-indicadores)) |
+| Reporte de indicadores (`flujos/indicadores.json`) | Hecho ([la página](#la-página-de-indicadores)) |
+| Pruebas automáticas | 266, con un n8n 2.4.6 y una base desechables ([detalle](#pruebas)) |
+| Prueba con el bot real | Comandos de la fase 4: hecha ([evidencias](evidencias/prueba-con-el-bot.md)). Agente con el modelo real: hecha ([evidencias](../agente/evidencias/prueba-con-el-bot.md)). Recordatorios: hecha ([evidencias](evidencias/prueba-de-recordatorios.md)) |
 
 ## Ruta rápida
 
@@ -293,6 +297,136 @@ Una prueba compara esa lista con `datos/esquema.sql` y falla si dejan de coincid
 
 </details>
 
+## Recordatorios e indicadores
+
+Tres flujos más, cada uno en su archivo. Ninguno usa el modelo de lenguaje: las fechas y los conteos los calcula la base, con el reloj de la clínica (`ahora()` y `hoy()`).
+
+| Flujo en n8n | Archivo | Cuándo se ejecuta | Qué hace |
+|---|---|---|---|
+| **Clínica Patitas · Recordatorio de cita** | `flujos/recordatorio-de-cita.json` | Cada hora | Le escribe al dueño de cada cita programada que empieza dentro de las próximas 24 horas |
+| **Clínica Patitas · Aviso de vacuna** | `flujos/aviso-de-vacuna.json` | Cada día a las 8:00 de la clínica | Le escribe al dueño de cada dosis que toca entre hoy y dentro de 7 días |
+| **Clínica Patitas · Indicadores** | `flujos/indicadores.json` | Cuando alguien abre su dirección | Responde una página con los cuatro indicadores del caso |
+
+### Ponerlos en marcha
+
+Requisitos: las credenciales `Telegram account` y `Supabase Patitas` creadas en n8n ([Credenciales](#credenciales)). No necesitan ninguna migración: usan la tabla `recordatorios` y la vista `v_proximas_dosis` que ya trae `datos/esquema.sql`. Desde la raíz del repositorio:
+
+1. Importar los tres flujos. Quedan inactivos:
+
+   ```bash
+   docker compose exec n8n n8n import:workflow --input=/flujos/recordatorio-de-cita.json
+   docker compose exec n8n n8n import:workflow --input=/flujos/aviso-de-vacuna.json
+   docker compose exec n8n n8n import:workflow --input=/flujos/indicadores.json
+   ```
+
+2. Abrir cada flujo en n8n y revisar que los nodos de Postgres muestran `Supabase Patitas` y los de Telegram, `Telegram account`.
+3. Para una demostración, ejecutarlos a mano ([cómo](#ejecutarlos-a-mano-en-una-demostración)).
+4. Para que trabajen solos, publicarlos con **Publish**. Los dos de recordatorios corren entonces a su hora y el de indicadores atiende su dirección.
+
+Los flujos de recordatorios no necesitan el túnel: es n8n el que llama a Telegram para enviar, y no al revés. El túnel solo hace falta para abrir la página de indicadores desde otro equipo.
+
+### Cómo funcionan los recordatorios
+
+Los dos flujos tienen la misma forma. El nombre de cada nodo va primero en el flujo de cita y después en el de vacuna.
+
+| Nodo | Tipo en n8n | Qué hace |
+|---|---|---|
+| Cada hora · Cada día a las 8 | Schedule Trigger 1.3 | Arranca el flujo a su hora, mientras esté publicado. El de vacuna fija la zona `America/Bogota` en el propio flujo |
+| Ejecutar a mano | Manual Trigger 1 | Arranca el flujo en el momento, para una demostración o una prueba. Hace lo mismo que el disparador programado |
+| Registrar los recordatorios · Registrar los avisos | Postgres 2.6 | Registra en `recordatorios` lo que toca avisar y devuelve lo que falta por enviar, en una sola sentencia |
+| Redactar los recordatorios · Redactar los avisos | Code 2 | Escribe un mensaje por cada recordatorio pendiente. Si no hay ninguno, no entrega nada y el flujo termina |
+| Enviar el recordatorio · Enviar el aviso | Telegram 1.2 | Envía cada mensaje. Lo que Telegram rechaza sale por la salida de error, que no va a ningún nodo |
+| Marcar como enviado | Postgres 2.6 | Anota `enviado_en` en cada recordatorio que Telegram aceptó |
+
+Las reglas, y dónde se cumple cada una:
+
+| Regla | Cómo se cumple |
+|---|---|
+| Solo citas en estado `programada` que empiezan dentro de las próximas 24 horas | La consulta compara `fecha + hora` de la cita con `ahora()`. Una cita cancelada, atendida, con inasistencia o que ya empezó no entra |
+| Solo dosis que tocan entre hoy y dentro de 7 días | La consulta lee `proxima_dosis` de la vista `v_proximas_dosis` y la compara con `hoy()`. Una dosis vencida no entra. Ninguna fecha se calcula en n8n |
+| Solo dueños que ya le escribieron al bot | La consulta exige `telegram_chat_id`. Sin chat no se registra nada |
+| Un recordatorio no se repite | Cada uno es una fila de `recordatorios`, que se inserta con `on conflict do nothing` sobre las claves únicas de la tabla: una por cita, y una por mascota, vacuna y fecha de la dosis |
+| Solo se envía lo pendiente | La consulta devuelve las filas con `enviado_en` vacío. Ejecutar el flujo otra vez, sin nada nuevo, no envía nada |
+| Un envío que falla se reintenta | `enviado_en` se anota solo después de que Telegram acepta el mensaje. Si lo rechaza, la fila queda pendiente y la ejecución siguiente la envía, mientras la cita no haya empezado y la fecha de la dosis no haya pasado |
+
+Los dos mensajes, tal como los envía cada flujo. Las pruebas los comprueban letra por letra.
+
+**Recordatorio de cita**
+
+```text
+Le recordamos la cita de su mascota en la Clínica Veterinaria Patitas.
+
+Cita: C-0040
+Mascota: Tom (M-012)
+Fecha: 2027-01-18
+Hora: 10:00
+Veterinario: Dra. Lucía Benítez
+
+Si no puede asistir, escriba por este chat y una persona de la clínica le dará seguimiento.
+```
+
+**Aviso de vacuna**
+
+```text
+Aviso de vacunación de la Clínica Veterinaria Patitas.
+
+Mascota: Tom (M-012)
+Vacuna: triple felina
+Fecha de la próxima dosis: 2027-01-25
+
+Para pedir la cita, escriba por este chat.
+```
+
+Las vacunas se nombran `múltiple`, `rabia` y `triple felina`. Los mensajes van en modo HTML con `&`, `<` y `>` escapados, igual que las respuestas del bot.
+
+### La página de indicadores
+
+Con el flujo publicado, la página está en la ruta `/webhook/indicadores` de n8n:
+
+| Desde | Dirección |
+|---|---|
+| El equipo donde corre n8n | <http://localhost:5678/webhook/indicadores> |
+| Otro equipo, con el túnel abierto | `https://<dirección-del-túnel>/webhook/indicadores` |
+
+Muestra los cuatro indicadores y la hora de la clínica en que se generó. Las fórmulas y un conteo hecho a mano están en [datos/README.md](../datos/README.md#indicadores).
+
+| Nodo | Tipo en n8n | Qué hace |
+|---|---|---|
+| Pedir el reporte | Webhook 2.1 | Atiende `GET /webhook/indicadores`. No lee nada de la petición |
+| Hora de la clínica | Postgres 2.6 | Lee de la base la hora en que se genera el reporte |
+| Citas por semana, Porcentaje de inasistencia, Vacunas al día y vencidas, Recordatorios enviados | Postgres 2.6 | Una consulta de `datos/indicadores.sql` cada uno, sin cambios. Se ejecutan una sola vez y en fila |
+| Armar la página | Code 2 | Escribe el HTML con lo que entregó cada consulta. No calcula nada |
+| Responder con la página | Respond to Webhook 1.5 | Devuelve la página como `text/html` |
+
+- **Solo conteos.** Las consultas no leen la tabla de dueños y la página no muestra nombres, documentos, teléfonos ni direcciones.
+- **Todo escapado.** Cada valor que se imprime pasa por la misma función que escapa las respuestas del bot.
+- **Sin dividir por cero.** Sin citas atendidas ni inasistencias, la consulta deja el porcentaje vacío y la página escribe `sin datos`. Lo mismo escribe una tabla sin filas.
+
+### Ejecutarlos a mano en una demostración
+
+**Recordatorios.** Antes de ejecutar, debe haber algo que avisar a un dueño con el chat vinculado:
+
+| Flujo | Qué necesita | Cómo dejarlo listo |
+|---|---|---|
+| Aviso de vacuna | Una dosis que toque entre hoy y dentro de 7 días | [`datos/preparar-demostracion.sql`](../datos/preparar-demostracion.sql) deja el refuerzo de una mascota de la dueña de la demostración a 7 días y borra sus recordatorios anteriores |
+| Recordatorio de cita | Una cita programada que empiece dentro de las próximas 24 horas | Agendarla por el bot con `/cita`, para mañana a una hora anterior a la actual |
+
+1. Abrir en n8n **Clínica Patitas · Aviso de vacuna** o **Clínica Patitas · Recordatorio de cita**.
+2. Oprimir **Execute workflow**. El flujo tiene dos disparadores: si n8n pregunta desde cuál ejecutar, elegir **Ejecutar a mano**. Los dos hacen lo mismo.
+3. Qué debe verse: el nodo que envía muestra un elemento por mensaje, el chat de Telegram recibe el mensaje y **Marcar como enviado** devuelve el recordatorio.
+4. Oprimir **Execute workflow** otra vez. El nodo que redacta no entrega nada y no llega ningún mensaje: el recordatorio ya estaba enviado.
+
+Para ver lo que quedó guardado, en el editor de SQL de Supabase:
+
+```sql
+select tipo, id_cita, id_mascota, vacuna, fecha_objetivo, enviado_en
+  from recordatorios
+ order by id desc
+ limit 10;
+```
+
+**Indicadores.** Con el flujo publicado, abrir la [dirección de la página](#la-página-de-indicadores) en el navegador. Sin publicarlo: oprimir **Execute workflow**, que deja a n8n esperando una petición, y abrir <http://localhost:5678/webhook-test/indicadores>.
+
 ## Datos personales
 
 - El bot solo muestra el nombre de quien escribe y los nombres de sus propias mascotas. Las consultas no leen el teléfono ni la dirección de nadie.
@@ -389,19 +523,23 @@ npm install   # solo la primera vez
 npm test
 ```
 
-Necesitan Node.js 20.10 o superior, Docker y las imágenes `postgres:15-alpine` y `n8nio/n8n:2.4.6`, que no se descargan solas. Levantan una base desechable con `datos/esquema.sql` y `datos/datos-de-prueba.sql`, y un n8n desechable de la misma versión del proyecto. No tocan Supabase, el n8n del proyecto, Telegram ni un modelo de lenguaje real, y borran sus contenedores al terminar. Tardan cerca de un minuto.
+Necesitan Node.js 20.10 o superior, Docker y las imágenes `postgres:15-alpine` y `n8nio/n8n:2.4.6`, que no se descargan solas. Levantan una base desechable con `datos/esquema.sql` y `datos/datos-de-prueba.sql`, y un n8n desechable de la misma versión del proyecto. No tocan Supabase, el n8n del proyecto, Telegram ni un modelo de lenguaje real, y borran sus contenedores al terminar. Son 266 pruebas y tardan cerca de minuto y medio.
 
 Dentro del n8n desechable, Telegram y el modelo son de mentira: `pruebas/telegram-de-mentira.mjs` anota lo que el flujo envía y rechaza, como la API real, un texto de más de 4096 caracteres, y `pruebas/modelo-de-mentira.mjs` responde, turno por turno, lo que dice cada prueba y anota lo que el flujo le pidió. Así se comprueba qué recibe el modelo y qué hace el flujo con cada respuesta posible, sin red y con el mismo resultado cada vez.
 
 | Archivo | Qué comprueba |
 |---|---|
 | `pruebas/01-mensajes.test.js` | Las funciones que interpretan el mensaje y escriben cada respuesta, y que la lista de rechazos coincide con `datos/esquema.sql` |
-| `pruebas/02-flujo.test.js` | Los archivos de los dos flujos: nodos y versiones, conexiones, salidas de error, credenciales solo por nombre, ningún secreto, consultas con parámetros, y que el código, las consultas, el prompt, el esquema y el modelo son los de `codigo/`, `consultas/` y `agente/`. También, que las herramientas reciben el dueño del flujo y no del modelo |
+| `pruebas/02-flujo.test.js` | Los archivos de los flujos del bot y de la bitácora: nodos y versiones, conexiones, salidas de error, credenciales solo por nombre, ningún secreto, consultas con parámetros, y que el código, las consultas, el prompt, el esquema y el modelo son los de `codigo/`, `consultas/` y `agente/`. También, que las herramientas reciben el dueño del flujo y no del modelo. De los tres flujos de recordatorios e indicadores: nodos y versiones, horarios, que el envío fallido no llega a «Marcar como enviado», que las cuatro consultas del reporte son las de `datos/indicadores.sql` y que nada usa el reloj de n8n |
 | `pruebas/03-consultas.test.js` | Cada consulta de la fase 4, leída del flujo y ejecutada con sus parámetros contra la base desechable |
 | `pruebas/04-conversacion.test.js` | Una conversación de 27 mensajes con el flujo sin modificar dentro de n8n 2.4.6: n8n lo importa y lo publica, cada mensaje entra por el webhook del Telegram Trigger y la respuesta sale por el nodo de Telegram hacia la API de Telegram de mentira. Sin nadie registrado como personal |
 | `pruebas/05-agente.test.js` | Las funciones del agente: la regla de urgencia, también en el pie de una foto, el validador del esquema, la revisión de dosis, cada decisión del código, la confirmación de la cita que agendó el agente, lo que recibe el modelo, los avisos con su largo máximo y los casos de prueba de `agente/` |
 | `pruebas/06-herramientas.test.js` | Las consultas de la fase 5 contra la base desechable: las cinco herramientas, el contexto, el registro de la decisión, con lo que se deduce de la cita, y la bitácora. Incluye la mascota de otro dueño, el texto que intenta cambiar la consulta, el carácter nulo y la revisión de dosis sobre los textos reales de la base |
 | `pruebas/07-agente-en-n8n.test.js` | Una conversación de 30 mensajes con el agente dentro de n8n 2.4.6 y el modelo de mentira: la urgencia, en un texto y en el pie de una foto, cada herramienta, cada motivo para escalar, la cita que se confirma aunque el agente falle después de agendarla, la respuesta en blanco, el aviso con un motivo larguísimo, los avisos al personal con un chat que bloqueó al bot, lo que quedó guardado, lo que recibió el modelo y el flujo de la bitácora |
+| `pruebas/08-recordatorios-en-n8n.test.js` | Los dos flujos de recordatorios sin modificar dentro de n8n 2.4.6, con el reloj de la clínica fijo en una fecha. Cita: dentro y fuera de las 24 horas, ya empezada, cancelada, atendida, con inasistencia y de un dueño sin chat. Vacuna: dosis en 7 días, en 8, vencida y de un dueño sin chat. En los dos: el texto exacto del mensaje, el envío que Telegram rechaza y queda pendiente, la ejecución siguiente que lo envía y la que ya no envía nada. Revisa los mensajes enviados y las filas de `recordatorios` |
+| `pruebas/09-indicadores-en-n8n.test.js` | El flujo de indicadores publicado dentro de n8n 2.4.6: `GET /webhook/indicadores` responde 200 y una página HTML cuyos números son los de las cuatro consultas de `datos/indicadores.sql` y los de un conteo a mano sobre filas que la prueba inserta. También, que la página no trae ningún nombre, documento, teléfono ni dirección de la base, que escapa lo que imprime y que escribe `sin datos` en vez de dividir por cero |
+
+Los flujos programados se prueban con su disparador **Ejecutar a mano**: `n8n execute` solo arranca un flujo desde un disparador manual. Para esas pruebas, `pruebas/telegram-en-espera.mjs` mantiene abierta la API de Telegram de mentira dentro del contenedor mientras cada flujo se ejecuta varias veces.
 
 Para ejecutar solo algunas: `npm test -- --test-name-pattern="domingo"`.
 
@@ -436,7 +574,10 @@ Al cambiar una herramienta del agente en n8n, sus parámetros deben seguir leyen
 automatizacion/
 ├── flujos/
 │   ├── solicitudes.json         El flujo del bot, con el agente
-│   └── bitacora.json            El flujo que muestra las últimas decisiones del agente
+│   ├── bitacora.json            El flujo que muestra las últimas decisiones del agente
+│   ├── recordatorio-de-cita.json  El recordatorio de la cita, cada hora
+│   ├── aviso-de-vacuna.json     El aviso de la vacuna, cada día a las 8:00
+│   └── indicadores.json         La página de indicadores
 ├── codigo/                      Código de los nodos Code
 │   ├── comun.js                 Textos y funciones que comparten los nodos
 │   ├── interpretar-mensaje.js   Qué es el mensaje y si los datos tienen forma válida
@@ -451,7 +592,11 @@ automatizacion/
 │   ├── validar-salida.js        El validador del esquema de la salida
 │   ├── dosis.js                 La revisión de medicamentos y dosis
 │   ├── preparar-respuesta.js    La respuesta para quien escribió, con la cita si la hay
-│   └── preparar-avisos.js       Los avisos para el personal
+│   ├── preparar-avisos.js       Los avisos para el personal
+│   ├── recordatorio.js          Lo que comparten los dos flujos de recordatorios
+│   ├── redactar-recordatorios.js      El mensaje del recordatorio de cita
+│   ├── redactar-avisos-de-vacuna.js   El mensaje del aviso de vacuna
+│   └── armar-indicadores.js     La página HTML de indicadores
 ├── consultas/                   Consultas de los nodos de Postgres
 │   ├── identificar-dueno.sql
 │   ├── registrar-solicitud.sql
@@ -459,14 +604,20 @@ automatizacion/
 │   ├── consultar-contexto.sql
 │   ├── registrar-decision.sql
 │   ├── herramienta-*.sql        Una por cada herramienta del agente
-│   └── ultimas-decisiones.sql   La consulta del flujo de la bitácora
-├── construir.js                 Copia codigo/, consultas/ y agente/ dentro de los flujos
+│   ├── ultimas-decisiones.sql   La consulta del flujo de la bitácora
+│   ├── recordatorios-de-cita.sql        Registra los recordatorios de cita y devuelve los pendientes
+│   ├── avisos-de-vacuna.sql             Registra los avisos de vacuna y devuelve los pendientes
+│   ├── marcar-recordatorio-enviado.sql  Anota la fecha de envío
+│   └── hora-de-la-clinica.sql   La hora en que se genera el reporte
+├── construir.js                 Copia codigo/, consultas/, agente/ y datos/indicadores.sql dentro de los flujos
 ├── pruebas/                     Pruebas y su ejecutor (ejecutar.sh)
 ├── evidencias/                  Prueba con el bot real y sus capturas
 └── package.json
 ```
 
-Cada archivo de `codigo/` que es un nodo exporta una función pura, que las pruebas importan, y la función `nodo`, que es lo que n8n ejecuta. `comun.js`, `urgencia.js`, `confirmacion.js`, `validar-salida.js` y `dosis.js` no son nodos: `construir.js` los copia dentro de los nodos que los usan.
+Las cuatro consultas de los indicadores no están en `consultas/`: viven en [`datos/indicadores.sql`](../datos/indicadores.sql), que es su única fuente, y `construir.js` copia cada una a su nodo por el nombre que lleva en ese archivo.
+
+Cada archivo de `codigo/` que es un nodo exporta una función pura, que las pruebas importan, y la función `nodo`, que es lo que n8n ejecuta. `comun.js`, `urgencia.js`, `confirmacion.js`, `validar-salida.js`, `dosis.js` y `recordatorio.js` no son nodos: `construir.js` los copia dentro de los nodos que los usan.
 
 ## Limitaciones conocidas
 
@@ -483,3 +634,10 @@ Cada archivo de `codigo/` que es un nodo exporta una función pura, que las prue
 - **Los rechazos de la base se reconocen por su texto**, no por su código ([detalle](#validaciones-y-errores)). Una regla nueva de `agendar_cita` que no esté en la lista recibe la disculpa hasta que se añada.
 - **La fecha del ejemplo es fija** (`2027-01-18`). Es una muestra del formato, no una fecha disponible.
 - **Las pruebas automáticas no llaman al modelo real.** Usan un Telegram y un modelo de mentira. Cómo responde Gemini se comprobó a mano, por Telegram, con doce mensajes ([evidencias](../agente/evidencias/prueba-con-el-bot.md)): es una sola pasada, y el modelo no responde siempre igual.
+- **Un recordatorio puede llegar dos veces si falla la base justo después del envío.** Primero se envía y después se anota `enviado_en`. Si Telegram acepta el mensaje y la anotación falla, la ejecución siguiente lo envía otra vez. Se prefirió repetir un aviso a perderlo.
+- **Dos ejecuciones simultáneas del mismo flujo de recordatorios pueden enviar el mismo pendiente.** La tabla impide registrar dos veces un recordatorio, pero no reserva una fila mientras se envía. Con una ejecución por hora y otra por día no ocurre; puede ocurrir si alguien ejecuta el flujo a mano mientras corre la programada.
+- **Los recordatorios solo llegan a quien ya vinculó su chat.** Un dueño que nunca le escribió al bot no tiene `telegram_chat_id` y no recibe nada: Telegram no deja que un bot inicie la conversación.
+- **Un recordatorio que no se pudo entregar deja de intentarse** cuando la cita empieza, deja de estar programada, o cuando pasa la fecha de la dosis o la dosis se aplica. La fila queda en `recordatorios` sin fecha de envío.
+- **El recordatorio de cita no sale exactamente 24 horas antes.** El flujo corre cada hora y avisa en la primera ejecución en que la cita queda a 24 horas o menos: entre 23 y 24 horas antes. Una cita agendada con menos anticipación recibe su recordatorio en la ejecución siguiente.
+- **La página de indicadores es pública mientras el túnel esté abierto.** No pide contraseña. Por eso solo muestra conteos y sus consultas no leen datos de los dueños.
+- **Si una consulta del reporte falla, la página no se arma.** Quien la abrió recibe el error genérico de n8n, sin datos de la base, y el detalle queda en el historial de ejecuciones.

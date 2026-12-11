@@ -15,8 +15,14 @@ import { avisosParaElPersonal } from "../codigo/preparar-avisos.js";
 import { prepararConsulta } from "../codigo/preparar-consulta.js";
 import { respuestaDeLaDecision } from "../codigo/preparar-respuesta.js";
 import { redactarRespuesta } from "../codigo/redactar-respuesta.js";
-import { FLUJOS, FUENTES, FUENTES_DE_LA_BITACORA, comoArchivo, construir, fuenteDelNodo, modeloDelAgente, promptDelSistema } from "../construir.js";
-import { HERRAMIENTAS, RUTA_BITACORA, TIPO, actualizacion, ejecutarCodigo, evaluar, leerFlujo, nodo, salidaDelAgente } from "./apoyo.js";
+import {
+  FLUJOS, FUENTES, FUENTES_DE_LA_BITACORA, FUENTES_DE_LOS_INDICADORES, FUENTES_DEL_AVISO_DE_VACUNA, FUENTES_DEL_RECORDATORIO_DE_CITA,
+  comoArchivo, construir, consultasConNombre, fuenteDelNodo, modeloDelAgente, promptDelSistema,
+} from "../construir.js";
+import {
+  HERRAMIENTAS, RUTA_AVISO_DE_VACUNA, RUTA_BITACORA, RUTA_INDICADORES, RUTA_RECORDATORIO_DE_CITA, TIPO,
+  actualizacion, ejecutarCodigo, evaluar, leerFlujo, nodo, salidaDelAgente,
+} from "./apoyo.js";
 
 const { texto, flujo } = leerFlujo();
 const nombres = flujo.nodes.map((candidato) => candidato.name);
@@ -631,7 +637,9 @@ describe("el flujo de la bitácora", () => {
     assert.deepEqual(Object.keys(FUENTES_DE_LA_BITACORA), ["Últimas decisiones"]);
     assert.equal(query, fuenteDelNodo(FUENTES_DE_LA_BITACORA["Últimas decisiones"]));
     assert.equal(comoArchivo(construir(bitacora, FLUJOS[1])), textoDeLaBitacora);
-    assert.deepEqual(FLUJOS.map((descripcion) => descripcion.nombre), ["flujos/solicitudes.json", "flujos/bitacora.json"]);
+    assert.deepEqual(FLUJOS.map((descripcion) => descripcion.nombre), [
+      "flujos/solicitudes.json", "flujos/bitacora.json", "flujos/recordatorio-de-cita.json", "flujos/aviso-de-vacuna.json", "flujos/indicadores.json",
+    ]);
   });
 
   test("lee la bitácora con su solicitud y, del dueño, solo el nombre; no trae secretos ni direcciones", () => {
@@ -641,5 +649,152 @@ describe("el flujo de la bitácora", () => {
     assert.doesNotMatch(query, /telefono|direccion|documento|telegram_chat_id|select \*|;|\$\d/i);
     assert.match(query, /order by b\.id desc\s+limit 20$/);
     assert.doesNotMatch(textoDeLaBitacora, /passw|contrase|secret|token|api[_-]?key|bearer|[a-z][a-z0-9+.-]*:\/\/\S|supabase\.co/i);
+  });
+});
+
+describe("los flujos de recordatorios y el de indicadores", () => {
+  const cita = leerFlujo(RUTA_RECORDATORIO_DE_CITA);
+  const vacuna = leerFlujo(RUTA_AVISO_DE_VACUNA);
+  const indicadores = leerFlujo(RUTA_INDICADORES);
+  const tipos = ({ flujo: leido }) => Object.fromEntries(leido.nodes.map((candidato) => [candidato.name, `${candidato.type}@${candidato.typeVersion}`]));
+  /** Nombres de los nodos a los que llega cada salida de un nodo. */
+  const destinos = ({ flujo: leido }, nombre) => (leido.connections[nombre]?.main ?? []).map((salida) => salida.map((destino) => destino.node));
+  const POSTGRES = { postgres: { id: "pendiente-crear-en-n8n", name: "Supabase Patitas" } };
+  const TELEGRAM = { telegramApi: { id: "1cMdaNx7DCiXJio0", name: "Telegram account" } };
+
+  test("cada uno tiene su nombre y sus nodos son de los tipos y versiones que trae n8n 2.4.6", () => {
+    assert.deepEqual([cita, vacuna, indicadores].map(({ flujo: leido }) => leido.name), [
+      "Clínica Patitas · Recordatorio de cita", "Clínica Patitas · Aviso de vacuna", "Clínica Patitas · Indicadores",
+    ]);
+    assert.deepEqual(tipos(cita), {
+      "Cada hora": "n8n-nodes-base.scheduleTrigger@1.3",
+      "Ejecutar a mano": "n8n-nodes-base.manualTrigger@1",
+      "Registrar los recordatorios": "n8n-nodes-base.postgres@2.6",
+      "Redactar los recordatorios": "n8n-nodes-base.code@2",
+      "Enviar el recordatorio": "n8n-nodes-base.telegram@1.2",
+      "Marcar como enviado": "n8n-nodes-base.postgres@2.6",
+    });
+    assert.deepEqual(tipos(vacuna), {
+      "Cada día a las 8": "n8n-nodes-base.scheduleTrigger@1.3",
+      "Ejecutar a mano": "n8n-nodes-base.manualTrigger@1",
+      "Registrar los avisos": "n8n-nodes-base.postgres@2.6",
+      "Redactar los avisos": "n8n-nodes-base.code@2",
+      "Enviar el aviso": "n8n-nodes-base.telegram@1.2",
+      "Marcar como enviado": "n8n-nodes-base.postgres@2.6",
+    });
+    assert.deepEqual(tipos(indicadores), {
+      "Pedir el reporte": "n8n-nodes-base.webhook@2.1",
+      "Hora de la clínica": "n8n-nodes-base.postgres@2.6",
+      "Citas por semana": "n8n-nodes-base.postgres@2.6",
+      "Porcentaje de inasistencia": "n8n-nodes-base.postgres@2.6",
+      "Vacunas al día y vencidas": "n8n-nodes-base.postgres@2.6",
+      "Recordatorios enviados": "n8n-nodes-base.postgres@2.6",
+      "Armar la página": "n8n-nodes-base.code@2",
+      "Responder con la página": "n8n-nodes-base.respondToWebhook@1.5",
+    });
+  });
+
+  test("el recordatorio de cita corre cada hora y el aviso de vacuna, cada día a las 8:00 de la clínica; los dos se pueden ejecutar a mano", () => {
+    assert.deepEqual(nodo(cita.flujo, "Cada hora").parameters, { rule: { interval: [{ field: "hours", hoursInterval: 1, triggerAtMinute: 0 }] } });
+    assert.deepEqual(nodo(vacuna.flujo, "Cada día a las 8").parameters, { rule: { interval: [{ field: "days", daysInterval: 1, triggerAtHour: 8, triggerAtMinute: 0 }] } });
+    // La hora del disparador es la de la clínica, sin depender de la zona horaria del n8n que importe el flujo.
+    assert.deepEqual(vacuna.flujo.settings, { executionOrder: "v1", timezone: "America/Bogota" });
+    for (const [leido, programado, primero] of [[cita, "Cada hora", "Registrar los recordatorios"], [vacuna, "Cada día a las 8", "Registrar los avisos"]]) {
+      assert.deepEqual(destinos(leido, programado), [[primero]]);
+      assert.deepEqual(destinos(leido, "Ejecutar a mano"), [[primero]], "a mano hace lo mismo que el disparador programado");
+    }
+  });
+
+  test("el recordatorio se registra sin repetirse y se marca como enviado solo si Telegram aceptó el mensaje", () => {
+    for (const [leido, registrar, redactar, enviar, clave] of [
+      [cita, "Registrar los recordatorios", "Redactar los recordatorios", "Enviar el recordatorio", "(id_cita, tipo)"],
+      [vacuna, "Registrar los avisos", "Redactar los avisos", "Enviar el aviso", "(id_mascota, vacuna, fecha_objetivo, tipo)"],
+    ]) {
+      const { query } = nodo(leido.flujo, registrar).parameters;
+      assert.ok(query.includes(`on conflict ${clave} do nothing`), `«${registrar}» se apoya en la clave única de la tabla`);
+      assert.match(query, /enviado_en is null/, `«${registrar}» devuelve los que faltan por enviar`);
+      assert.doesNotMatch(query, /;|\$\d|\bnow\(\)|current_date|current_timestamp/, `«${registrar}» es una sola sentencia y usa el reloj de la clínica`);
+      assert.deepEqual(destinos(leido, registrar), [[redactar]]);
+      assert.deepEqual(destinos(leido, redactar), [[enviar]]);
+
+      // El nodo de Telegram separa lo que falló: solo su primera salida llega a «Marcar como enviado».
+      const telegram = nodo(leido.flujo, enviar);
+      assert.equal(telegram.onError, "continueErrorOutput");
+      assert.deepEqual(destinos(leido, enviar), [["Marcar como enviado"], []]);
+      assert.deepEqual(
+        { chatId: telegram.parameters.chatId, text: telegram.parameters.text, additionalFields: telegram.parameters.additionalFields },
+        { chatId: "={{ $json.chat_id }}", text: "={{ $json.respuesta }}", additionalFields: { appendAttribution: false, parse_mode: "HTML" } },
+      );
+
+      const marcar = nodo(leido.flujo, "Marcar como enviado").parameters;
+      assert.match(marcar.query, /^update recordatorios\s+set enviado_en = now\(\)\s+where id = \$1::bigint\s+and enviado_en is null/);
+      assert.equal(marcar.options.queryReplacement, `={{ [$('${redactar}').item.json.id_recordatorio] }}`);
+      assert.deepEqual(destinos(leido, "Marcar como enviado"), []);
+    }
+  });
+
+  test("el reporte atiende GET en la ruta «indicadores» y responde HTML; sus cuatro consultas son las de datos/indicadores.sql", () => {
+    const { httpMethod, path, responseMode } = nodo(indicadores.flujo, "Pedir el reporte").parameters;
+    assert.deepEqual({ httpMethod, path, responseMode }, { httpMethod: "GET", path: "indicadores", responseMode: "responseNode" });
+    assert.deepEqual(nodo(indicadores.flujo, "Responder con la página").parameters, {
+      respondWith: "text",
+      responseBody: "={{ $json.html }}",
+      options: { responseCode: 200, responseHeaders: { entries: [{ name: "Content-Type", value: "text/html; charset=utf-8" }] } },
+    });
+
+    const delArchivo = consultasConNombre("../datos/indicadores.sql");
+    assert.deepEqual(Object.keys(delArchivo), ["citas_por_semana", "porcentaje_de_inasistencia", "vacunas_al_dia_y_vencidas", "recordatorios_enviados"]);
+    const nodoDe = {
+      citas_por_semana: "Citas por semana",
+      porcentaje_de_inasistencia: "Porcentaje de inasistencia",
+      vacunas_al_dia_y_vencidas: "Vacunas al día y vencidas",
+      recordatorios_enviados: "Recordatorios enviados",
+    };
+    for (const [nombre, consulta] of Object.entries(delArchivo)) {
+      const leido = nodo(indicadores.flujo, nodoDe[nombre]);
+      assert.equal(leido.parameters.query, consulta, `«${nodoDe[nombre]}» lleva la consulta del archivo, sin cambios`);
+      assert.match(consulta, /^select /, "empieza por la sentencia y solo lee");
+      assert.doesNotMatch(consulta, /--|;|\$\d|\b(insert|update|delete)\b/i);
+      // Ninguna consulta lee la tabla de dueños ni el nombre de una mascota: solo cuentan.
+      assert.doesNotMatch(consulta, /duenos|telefono|direccion|documento|\bnombre\b/i, nombre);
+      // Se ejecuta una vez aunque el nodo anterior entregue varias filas, y sigue aunque no devuelva ninguna.
+      assert.deepEqual({ executeOnce: leido.executeOnce, alwaysOutputData: leido.alwaysOutputData }, { executeOnce: true, alwaysOutputData: true }, nodoDe[nombre]);
+    }
+    // Los nodos van en fila: cada consulta se hace una vez y la página se arma al final.
+    const orden = ["Pedir el reporte", "Hora de la clínica", ...Object.values(nodoDe), "Armar la página", "Responder con la página"];
+    orden.slice(0, -1).forEach((nombre, indice) => assert.deepEqual(destinos(indicadores, nombre), [[orden[indice + 1]]], nombre));
+  });
+
+  test("los tres archivos son los que escribe «npm run construir»: sin secretos y con las credenciales solo por su nombre", () => {
+    const descritos = [[cita, FUENTES_DEL_RECORDATORIO_DE_CITA, 2], [vacuna, FUENTES_DEL_AVISO_DE_VACUNA, 3], [indicadores, FUENTES_DE_LOS_INDICADORES, 4]];
+    for (const [{ texto: escrito, flujo: leido }, fuentes, posicion] of descritos) {
+      assert.equal(FLUJOS[posicion].fuentes, fuentes);
+      assert.equal(comoArchivo(construir(leido, FLUJOS[posicion])), escrito, `${FLUJOS[posicion].nombre} no es el que escribe «npm run construir»`);
+      for (const [nombre, ruta] of Object.entries(fuentes)) {
+        const { jsCode, query } = nodo(leido, nombre).parameters;
+        assert.equal(jsCode ?? query, fuenteDelNodo(ruta), `«${nombre}» no coincide con ${ruta}`);
+      }
+      assert.deepEqual(Object.keys(leido), ["name", "active", "nodes", "connections", "settings", "pinData"]);
+      assert.equal(leido.active, false);
+      assert.equal(new Set(leido.nodes.map((candidato) => candidato.id)).size, leido.nodes.length, "cada nodo tiene su propio id");
+      for (const candidato of leido.nodes) {
+        const esperada = { [TIPO.postgres]: POSTGRES, [TIPO.telegram]: TELEGRAM }[candidato.type];
+        assert.deepEqual(candidato.credentials, esperada, `${leido.name} · ${candidato.name}`);
+      }
+      assert.doesNotMatch(escrito, /passw|contrase|secret|token|api[_-]?key|bearer|[a-z][a-z0-9+.-]*:\/\/\S|supabase\.co|:5432|:6543|\d{6,}:[A-Za-z0-9_-]{30,}/i, leido.name);
+    }
+  });
+
+  test("la hora y las fechas salen de la base: el código de los tres flujos no usa el reloj de n8n ni fechas de JavaScript", () => {
+    for (const { flujo: leido } of [cita, vacuna, indicadores]) {
+      for (const candidato of leido.nodes) {
+        const expresiones = JSON.stringify({ ...candidato.parameters, jsCode: undefined, query: undefined });
+        assert.doesNotMatch(`${candidato.parameters.jsCode ?? ""}\n${expresiones}`, /new Date|Date\.now|\$now|\$today|DateTime|toLocale/, `${leido.name} · ${candidato.name}`);
+      }
+    }
+    // En las consultas, «hoy» y «ahora» son siempre las funciones de la clínica.
+    for (const [leido, nombre, reloj] of [[cita, "Registrar los recordatorios", /\bahora\(\)/], [vacuna, "Registrar los avisos", /\bhoy\(\)/], [indicadores, "Hora de la clínica", /\bahora\(\)/]]) {
+      assert.match(nodo(leido.flujo, nombre).parameters.query, reloj, nombre);
+    }
   });
 });

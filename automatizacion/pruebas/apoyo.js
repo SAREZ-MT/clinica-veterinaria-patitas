@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -15,9 +15,16 @@ import pg from "pg";
 export const RUTA_FLUJO = fileURLToPath(new URL("../flujos/solicitudes.json", import.meta.url));
 export const RUTA_BITACORA = fileURLToPath(new URL("../flujos/bitacora.json", import.meta.url));
 export const RUTA_ESQUEMA = fileURLToPath(new URL("../../datos/esquema.sql", import.meta.url));
+/** Los flujos de la fase 6: los dos recordatorios programados y el reporte de indicadores. */
+export const RUTA_RECORDATORIO_DE_CITA = fileURLToPath(new URL("../flujos/recordatorio-de-cita.json", import.meta.url));
+export const RUTA_AVISO_DE_VACUNA = fileURLToPath(new URL("../flujos/aviso-de-vacuna.json", import.meta.url));
+export const RUTA_INDICADORES = fileURLToPath(new URL("../flujos/indicadores.json", import.meta.url));
 
 export const TIPO = {
   disparador: "n8n-nodes-base.telegramTrigger",
+  programado: "n8n-nodes-base.scheduleTrigger",
+  webhook: "n8n-nodes-base.webhook",
+  responderWebhook: "n8n-nodes-base.respondToWebhook",
   telegram: "n8n-nodes-base.telegram",
   postgres: "n8n-nodes-base.postgres",
   codigo: "n8n-nodes-base.code",
@@ -207,6 +214,16 @@ export function turnoFinal(salida) {
 const ejecutar = promisify(execFile);
 const MARCA = "@@@";
 
+/** Las opciones con que arranca todo n8n desechable. */
+const ENTORNO_DE_N8N = [
+  // Dirección con la que n8n registra sus webhooks: la del propio contenedor.
+  "--env", "WEBHOOK_URL=http://127.0.0.1:5678/",
+  "--env", "N8N_DIAGNOSTICS_ENABLED=false",
+  "--env", "N8N_VERSION_NOTIFICATIONS_ENABLED=false",
+  "--env", "N8N_TEMPLATES_ENABLED=false",
+  "--env", "N8N_PERSONALIZATION_ENABLED=false",
+];
+
 /** Texto JSON que n8n imprime después de sus líneas de registro. */
 function jsonDe(salida) {
   const inicio = salida.search(/^[[{]/m);
@@ -320,12 +337,7 @@ export async function conversarEnN8n(mensajes, { chatsBloqueados = [], verBitaco
         "--volume", `${carpeta}:/prueba:ro`,
         "--volume", `${dirname(RUTA_FLUJO)}:/flujos:ro`,
         "--volume", `${dirname(fileURLToPath(import.meta.url))}:/pruebas:ro`,
-        // Dirección con la que n8n registra el webhook: la del propio contenedor.
-        "--env", "WEBHOOK_URL=http://127.0.0.1:5678/",
-        "--env", "N8N_DIAGNOSTICS_ENABLED=false",
-        "--env", "N8N_VERSION_NOTIFICATIONS_ENABLED=false",
-        "--env", "N8N_TEMPLATES_ENABLED=false",
-        "--env", "N8N_PERSONALIZATION_ENABLED=false",
+        ...ENTORNO_DE_N8N,
         "--entrypoint", "sh",
         process.env.IMAGEN_N8N,
         "-c", guion,
@@ -345,4 +357,116 @@ export async function conversarEnN8n(mensajes, { chatsBloqueados = [], verBitaco
   } finally {
     await rm(carpeta, { recursive: true, force: true });
   }
+}
+
+// --- Flujos que se ejecutan uno por uno ------------------------------------------
+
+/**
+ * Abre un n8n desechable de la versión del proyecto que queda encendido hasta
+ * que se cierra, para ejecutar los flujos del repositorio uno por uno, sin
+ * cambiarles nada, y revisar la base entre una ejecución y otra.
+ *
+ * El contenedor comparte la red de la base de pruebas y su proceso principal
+ * es la API de Telegram de mentira (telegram-en-espera.mjs): nada sale hacia
+ * Telegram. Las credenciales son las mismas de `conversarEnN8n`.
+ *
+ * @returns {Promise<{
+ *   importar: (ruta: string) => Promise<string>,
+ *   bloquear: (chats: number[]) => Promise<void>,
+ *   ejecutarFlujo: (id: string) => Promise<{ enviados: object[], rechazados: object[], nodos: Record<string, object[]> }>,
+ *   publicarYArrancar: (id: string) => Promise<void>,
+ *   pedir: (ruta: string) => Promise<{ estado: number, tipo: string, cuerpo: string }>,
+ *   cerrar: () => Promise<void>,
+ * }>}
+ *   `importar` devuelve el identificador que n8n le dio al flujo. `bloquear`
+ *   fija los chats que rechazan los mensajes, como cuando alguien bloquea al
+ *   bot. `ejecutarFlujo` corre el flujo desde su disparador manual, que es lo
+ *   que hace «Execute workflow» en el editor, y entrega los mensajes que el
+ *   flujo envió, los que Telegram rechazó y lo que entregó cada nodo.
+ *   `publicarYArrancar` publica un flujo y enciende n8n para que atienda su
+ *   webhook, y `pedir` hace una petición GET a ese n8n.
+ */
+export async function abrirN8n() {
+  const { flujo } = leerFlujo();
+  const contenedor = process.env.CONTENEDOR_N8N;
+  const carpeta = await mkdtemp(join(tmpdir(), "clinica-pruebas-n8n-"));
+  const opciones = { maxBuffer: 64 * 1024 * 1024, timeout: 300_000 };
+  const dentro = async (guion) => (await ejecutar("docker", ["exec", contenedor, "sh", "-c", guion], opciones)).stdout;
+  const cerrar = async () => {
+    await ejecutar("docker", ["rm", "--force", "--volumes", contenedor]).catch(() => {});
+    await rm(carpeta, { recursive: true, force: true });
+  };
+
+  try {
+    await writeFile(join(carpeta, "credenciales.json"), JSON.stringify(credencialesDePrueba(flujo)));
+    await ejecutar(
+      "docker",
+      [
+        "run", "--detach", "--rm", "--pull", "never",
+        "--name", contenedor,
+        "--network", `container:${process.env.CONTENEDOR_BASE}`,
+        "--volume", `${carpeta}:/prueba:ro`,
+        "--volume", `${dirname(RUTA_FLUJO)}:/flujos:ro`,
+        "--volume", `${dirname(fileURLToPath(import.meta.url))}:/pruebas:ro`,
+        ...ENTORNO_DE_N8N,
+        "--entrypoint", "node",
+        process.env.IMAGEN_N8N,
+        "/pruebas/telegram-en-espera.mjs",
+      ],
+      opciones,
+    );
+    await dentro("n8n import:credentials --input=/prueba/credenciales.json >&2");
+  } catch (error) {
+    await cerrar();
+    throw error;
+  }
+
+  /** Cuántos mensajes de los que anotó la API de mentira ya se entregaron a la prueba. */
+  let leidos = 0;
+
+  return {
+    async importar(ruta) {
+      const { name } = leerFlujo(ruta).flujo;
+      await dentro(`n8n import:workflow --input=/flujos/${basename(ruta)} >&2`);
+      // «list:workflow» escribe «identificador|nombre».
+      const linea = (await dentro("n8n list:workflow 2>/dev/null")).split("\n").find((candidata) => candidata.endsWith(`|${name}`));
+      if (!linea) throw new Error(`n8n no importó el flujo «${name}».`);
+      return linea.split("|")[0];
+    },
+
+    async bloquear(chats) {
+      await dentro(`printf '%s' '${JSON.stringify(chats.map(Number))}' > /tmp/telegram/bloqueados.json`);
+    },
+
+    async ejecutarFlujo(id) {
+      const { data } = jsonDe(await dentro(`n8n execute --rawOutput --id="${id}" 2>/dev/null`));
+      const mensajes = (await dentro("cat /tmp/telegram/mensajes.jsonl")).split("\n").filter(Boolean).map((linea) => JSON.parse(linea));
+      const nuevos = mensajes.slice(leidos);
+      leidos = mensajes.length;
+      return {
+        enviados: nuevos.filter((mensaje) => !mensaje.rechazado).map((mensaje) => mensaje.cuerpo),
+        rechazados: nuevos.filter((mensaje) => mensaje.rechazado).map((mensaje) => mensaje.cuerpo),
+        // Lo que entregó cada nodo por su primera salida, un objeto por elemento.
+        nodos: Object.fromEntries(
+          Object.entries(data.resultData.runData).map(([nombre, [corrida]]) => [nombre, (corrida?.data?.main?.[0] ?? []).map((elemento) => elemento.json)]),
+        ),
+      };
+    },
+
+    async publicarYArrancar(id) {
+      // Publicar un flujo es lo que en la interfaz se llama activarlo.
+      await dentro(`n8n publish:workflow --id="${id}" >&2`);
+      await ejecutar("docker", ["exec", "--detach", contenedor, "sh", "-c", "n8n start > /tmp/n8n.log 2>&1"], opciones);
+    },
+
+    async pedir(ruta) {
+      const respuesta = JSON.parse(await dentro(`node /pruebas/pedir-a-n8n.mjs "${ruta}"`));
+      if (respuesta.estado === undefined) {
+        throw new Error(`n8n no respondió en ${ruta}. Últimas líneas de n8n:\n${await dentro("tail -n 40 /tmp/n8n.log").catch(() => "")}`);
+      }
+      return respuesta;
+    },
+
+    cerrar,
+  };
 }
