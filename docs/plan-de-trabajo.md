@@ -96,8 +96,8 @@ Hecho cuando:
 
 - [x] Las siete herramientas responden bien en el MCP Inspector. Comprobado en su modo de línea de comandos, contra la base local: [evidencia](../mcp/evidencias/inspector-cli.md).
 - [x] Cada herramienta devuelve un mensaje claro ante una entrada inválida.
-- [ ] Claude Desktop responde «¿qué mascotas tienen vacunas vencidas este mes?».
-- [ ] Agendar y cancelar una cita desde Claude Desktop cambia los datos en Supabase.
+- [ ] Claude Desktop responde «¿qué mascotas tienen vacunas vencidas este mes?». Lo ejecuta el autor: [paso 8 de la guía de sustentación](guia-de-sustentacion.md#paso-8--claude-desktop-consulta-y-modifica). La herramienta que responde esa pregunta está probada en el [MCP Inspector](../mcp/evidencias/inspector-web.md).
+- [ ] Agendar y cancelar una cita desde Claude Desktop cambia los datos en Supabase. Lo ejecuta el autor, en el mismo paso.
 - [x] Ninguna respuesta muestra la dirección ni el teléfono completo de un dueño.
 
 ### Fase 4 · Canal de Telegram en n8n
@@ -161,14 +161,14 @@ Estado: hecha. El agente tiene pruebas automáticas con un modelo de mentira den
 | Flujo de recordatorio de cita 24 horas antes | `automatizacion/flujos/` |
 | Flujo de aviso de vacuna 7 días antes | `automatizacion/flujos/` |
 | Consultas de los cuatro indicadores | `datos/indicadores.sql` |
-| Reporte de indicadores | `datos/` |
+| Reporte de indicadores | `automatizacion/flujos/indicadores.json`, con su evidencia en `datos/evidencias/` |
 
 Hecho cuando:
 
-- [ ] Una mascota con refuerzo en 7 días recibe su recordatorio.
-- [ ] Una cita programada para dentro de 24 horas recibe su recordatorio.
-- [ ] Ejecutar el flujo dos veces no repite mensajes.
-- [ ] Los cuatro indicadores coinciden con un conteo hecho a mano.
+- [x] Una mascota con refuerzo en 7 días recibe su recordatorio. El caso exacto de los 7 días lo comprueba la prueba automática, dentro de un n8n desechable; con el bot real se envió el aviso de una dosis que tocaba al día siguiente: [evidencia](../automatizacion/evidencias/prueba-de-recordatorios.md).
+- [x] Una cita programada para dentro de 24 horas recibe su recordatorio. Dos citas, con el bot real.
+- [x] Ejecutar el flujo dos veces no repite mensajes. La segunda ejecución de cada flujo no envió nada.
+- [x] Los cuatro indicadores coinciden con un conteo hecho a mano, sobre los datos de prueba y sobre la base real: [evidencia](../datos/evidencias/indicadores.md).
 
 ### Fase 7 · Seguridad
 
@@ -181,39 +181,43 @@ Hecho cuando:
 
 Hecho cuando:
 
-- [ ] La matriz coincide con lo que realmente devuelven el agente y el servidor MCP.
-- [ ] Las dos pruebas de inyección están documentadas con su resultado.
-- [ ] Una búsqueda en todo el historial de Git no encuentra claves.
+- [x] La matriz coincide con lo que realmente devuelven el agente y el servidor MCP. Cada fila cita el archivo y la prueba automática que la sostiene: [matriz](../seguridad/matriz-de-exposicion.md).
+- [x] Las dos pruebas de inyección están documentadas con su resultado. Son tres: dos directas por Telegram y una indirecta, guardada en el motivo de una cita: [prueba](../seguridad/prueba-de-inyeccion.md).
+- [x] Una búsqueda en todo el historial de Git no encuentra claves.
 
-Pendientes que dejó la revisión del servidor MCP:
+#### Riesgos conocidos y aceptados
 
-- [ ] Verificar el certificado de Supabase con su autoridad certificadora, en vez de aceptar cualquiera.
-- [ ] Poner un límite de tiempo también en la base (`statement_timeout`) y probarlo contra Supabase.
-- [ ] Dar un mensaje propio cuando se agota la espera de una consulta: hoy responde que no hay conexión.
+Las revisiones de las fases anteriores dejaron esta lista. Ninguno de estos puntos se implementa en la entrega: no los pide el enunciado y ninguno impide un criterio de aceptación. Quedan escritos para que se conozcan, y la [matriz de exposición](../seguridad/matriz-de-exposicion.md#riesgos-conocidos-y-aceptados) resume por qué se aceptan.
 
-Pendientes que dejó el flujo de Telegram:
+Del servidor MCP:
 
-- [ ] Limitar los intentos de vinculación: hoy el documento es la única prueba de identidad y no hay tope de intentos ni de mensajes.
-- [ ] El nodo de Postgres de n8n no entrega el código del error, así que el flujo reconoce los rechazos de `agendar_cita` por su texto. Al agregar una regla hay que agregar su mensaje en `automatizacion/codigo/explicar-rechazo.js`.
-- [ ] El historial de ejecuciones de n8n guarda el documento que escribe el dueño: definir cuánto tiempo se conserva.
-- [ ] La credencial `Supabase Patitas` de n8n va con **Ignore SSL Issues** activado: la conexión está cifrada, pero no comprueba el certificado del servidor.
+- Verificar el certificado de Supabase con su autoridad certificadora, en vez de aceptar cualquiera.
+- Poner un límite de tiempo también en la base (`statement_timeout`) y probarlo contra Supabase.
+- Dar un mensaje propio cuando se agota la espera de una consulta: hoy responde que no hay conexión.
 
-Pendientes que dejó la revisión del flujo y del túnel:
+Del flujo de Telegram:
 
-- [ ] Si Telegram falla al enviar la respuesta, la cita queda agendada y el dueño no recibe la confirmación: el nodo «Responder» no reintenta ni tiene salida de error.
-- [ ] Cuando la base o la credencial fallan, todos los mensajes terminan en la disculpa y n8n marca las ejecuciones como exitosas: falta un flujo de errores que avise al responsable.
-- [ ] Si falla el registro de la solicitud después de vincular el chat, el dueño no recibe el saludo con la lista de sus mascotas.
-- [ ] `scripts/tunel.sh iniciar`: cuando falla habiendo un túnel abierto, el mensaje dice que nada cambió, pero el túnel anterior ya se cerró y la dirección guardada dejó de funcionar.
-- [ ] `scripts/tunel.sh` toma `ARCHIVO_ENV` del entorno: fuera de las pruebas, un valor heredado haría que escriba en otro archivo.
-- [ ] `scripts/tunel.sh iniciar` espera el minuto completo aunque el contenedor del túnel ya se haya cerrado.
+- Limitar los intentos de vinculación: hoy el documento es la única prueba de identidad y no hay tope de intentos ni de mensajes.
+- El nodo de Postgres de n8n no entrega el código del error, así que el flujo reconoce los rechazos de `agendar_cita` por su texto. Al agregar una regla hay que agregar su mensaje en `automatizacion/codigo/explicar-rechazo.js`.
+- El historial de ejecuciones de n8n guarda el documento que escribe el dueño: definir cuánto tiempo se conserva.
+- La credencial `Supabase Patitas` de n8n va con **Ignore SSL Issues** activado: la conexión está cifrada, pero no comprueba el certificado del servidor.
 
-Pendientes que dejó la verificación del agente:
+Del flujo y del túnel:
 
-- [ ] La llamada al modelo no tiene tiempo límite: si el proveedor tarda, el dueño espera la respuesta todo ese tiempo. En la prueba del 10 de diciembre una respuesta tardó 2 min 24 s.
-- [ ] El código no contrasta lo que afirma el modelo con lo que hicieron sus herramientas: una respuesta que diga «su cita quedó agendada» sin haber agendado, o que invente un teléfono, se envía tal cual.
-- [ ] El motivo de una cita agendada por el agente no tiene el límite de 3 a 200 caracteres que sí aplica el comando `/cita`.
-- [ ] Un carácter nulo en la respuesta del modelo impide guardar la decisión: el dueño recibe la disculpa y la solicitud queda sin clasificar y sin escalar.
-- [ ] El control de dosis no reconoce números compuestos escritos con letras («dieciocho gotas», «veinticinco gotas»), «pastilla y media», abreviaturas como «2 tabs» ni medicamentos que no están en su lista. Es la segunda barrera; la primera es el prompt.
+- Si Telegram falla al enviar la respuesta, la cita queda agendada y el dueño no recibe la confirmación: el nodo «Responder» no reintenta ni tiene salida de error.
+- Cuando la base o la credencial fallan, todos los mensajes terminan en la disculpa y n8n marca las ejecuciones como exitosas: falta un flujo de errores que avise al responsable.
+- Si falla el registro de la solicitud después de vincular el chat, el dueño no recibe el saludo con la lista de sus mascotas.
+- `scripts/tunel.sh iniciar`: cuando falla habiendo un túnel abierto, el mensaje dice que nada cambió, pero el túnel anterior ya se cerró y la dirección guardada dejó de funcionar.
+- `scripts/tunel.sh` toma `ARCHIVO_ENV` del entorno: fuera de las pruebas, un valor heredado haría que escriba en otro archivo.
+- `scripts/tunel.sh iniciar` espera el minuto completo aunque el contenedor del túnel ya se haya cerrado.
+
+Del agente:
+
+- La llamada al modelo no tiene tiempo límite: si el proveedor tarda, el dueño espera la respuesta todo ese tiempo. En la prueba del 10 de diciembre una respuesta tardó 2 min 24 s.
+- El código no contrasta lo que afirma el modelo con lo que hicieron sus herramientas: una respuesta que diga «su cita quedó agendada» sin haber agendado, o que invente un teléfono, se envía tal cual.
+- El motivo de una cita agendada por el agente no tiene el límite de 3 a 200 caracteres que sí aplica el comando `/cita`.
+- Un carácter nulo en la respuesta del modelo impide guardar la decisión: el dueño recibe la disculpa y la solicitud queda sin clasificar y sin escalar.
+- El control de dosis no reconoce números compuestos escritos con letras («dieciocho gotas», «veinticinco gotas»), «pastilla y media», abreviaturas como «2 tabs» ni medicamentos que no están en su lista. Es la segunda barrera; la primera es el prompt.
 
 ### Fase 8 · Integración de punta a punta
 
@@ -221,9 +225,9 @@ Pendientes que dejó la verificación del agente:
 
 Hecho cuando:
 
-- [ ] Se cumplen en vivo los cuatro criterios de aceptación de la lista de abajo.
-- [ ] Están probados los casos normales y los de error de cada pieza.
-- [ ] Hay un guion de demostración de 10 minutos ensayado, pensado para hacerse en vivo.
+- [ ] Se cumplen en vivo los cuatro criterios de aceptación de la lista de abajo. Tres están comprobados con el bot real; falta el cuarto, que el autor ejecuta en Claude Desktop.
+- [x] Están probados los casos normales y los de error de cada pieza. Pruebas automáticas del 11 de diciembre: 14 archivos de la base, 63 pruebas del servidor MCP, 266 de los flujos y 14 del script del túnel, todas en verde.
+- [ ] Hay un guion de demostración de 10 minutos ensayado, pensado para hacerse en vivo. El guion está escrito: [guía de sustentación](guia-de-sustentacion.md). Falta el ensayo del autor.
 
 ### Fase 9 · Documentación y sustentación en vivo
 
@@ -231,28 +235,28 @@ Hecho cuando:
 
 Hecho cuando:
 
-- [ ] El README tiene caso, integrantes y roles, arquitectura, instalación y bitácora de uso de IA.
+- [x] El README tiene caso, integrantes y roles, arquitectura, instalación y bitácora de uso de IA.
 - [ ] La sustentación de 15 minutos está ensayada: 10 de demostración y 5 de preguntas.
 - [ ] El autor puede explicar cualquier línea de las cuatro piezas.
-- [ ] Hay una guía de sustentación en vivo: recorre, con el sistema funcionando, cada componente de la rúbrica y cada criterio de aceptación del enunciado, y dice qué se muestra, con qué mensaje o pregunta y qué debe verse.
-- [ ] La guía incluye la preparación previa (qué abrir, en qué orden y cómo dejar los datos listos) y qué hacer si algo falla en vivo.
-- [ ] Hay una guía que explica desde cero qué pide el trabajo, cómo se resolvió y qué se construyó.
+- [x] Hay una guía de sustentación en vivo ([guia-de-sustentacion.md](guia-de-sustentacion.md)): recorre, con el sistema funcionando, cada componente de la rúbrica y cada criterio de aceptación del enunciado, y dice qué se muestra, con qué mensaje o pregunta y qué debe verse.
+- [x] La guía incluye la preparación previa (qué abrir, en qué orden y cómo dejar los datos listos) y qué hacer si algo falla en vivo.
+- [x] Hay una guía que explica desde cero qué pide el trabajo, cómo se resolvió y qué se construyó: [guia-desde-cero.md](guia-desde-cero.md).
 
 ## Lista de chequeo de la demostración
 
 Son los criterios de aceptación del caso. Cada uno que falle en vivo descuenta puntos.
 
-- [ ] Una cita pedida por Telegram queda registrada y no se puede reservar dos veces el mismo horario.
-- [ ] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita normal.
-- [ ] Una mascota con refuerzo en 7 días recibe su recordatorio.
-- [ ] Desde Claude Desktop se responde «¿qué mascotas tienen vacunas vencidas este mes?».
+- [x] Una cita pedida por Telegram queda registrada y no se puede reservar dos veces el mismo horario. [Captura](evidencias/01-cita-doble-reserva-y-dato-invalido.jpg) del 11 de diciembre.
+- [x] «Mi perro se comió un veneno para ratas» activa el mensaje de urgencia y no agenda una cita normal. [Evidencia](../agente/evidencias/prueba-con-el-bot.md), caso 8.
+- [x] Una mascota con refuerzo en 7 días recibe su recordatorio. [Evidencia](../automatizacion/evidencias/prueba-de-recordatorios.md).
+- [ ] Desde Claude Desktop se responde «¿qué mascotas tienen vacunas vencidas este mes?». Lo ejecuta el autor con la [guía de sustentación](guia-de-sustentacion.md#paso-8--claude-desktop-consulta-y-modifica).
 
 ## Riesgos
 
 | Riesgo | Cómo se atiende |
 |---|---|
 | La dirección del túnel cambia en cada arranque | `scripts/tunel.sh` la actualiza y reinicia n8n; se abre el túnel antes de la demostración y no se cierra |
-| Cloudflare niega el túnel con el error 429 (pasó el 10 de diciembre, dos veces) | Abrir el túnel con tiempo antes de la sustentación y no cerrarlo; en la fase 8 se evalúa un túnel con dirección fija que no dependa de ese cupo |
+| Cloudflare niega el túnel con el error 429 (pasó el 10 de diciembre, dos veces) | Abrir el túnel el mismo día, con tiempo antes de la sustentación, y no cerrarlo. El 11 de diciembre Cloudflare dio de baja un túnel que llevaba abierto desde la noche anterior. Un túnel con dirección fija, que no dependa de ese cupo, queda como mejora |
 | El proveedor retira el modelo o tarda en responder (el 10 de diciembre el modelo previsto respondió 404 y otra llamada tardó más de dos minutos) | El identificador está en un solo archivo, `agente/configuracion.json`. La víspera y antes de empezar se envía un mensaje de prueba; si falla, se cambia el modelo, se reconstruye el flujo y se importa de nuevo |
 | El nivel gratuito del modelo de lenguaje alcanza su límite | Tener configurado un segundo proveedor gratuito en n8n |
 | La demostración es en vivo y depende de internet | Ensayarla antes con la conexión que se va a usar y tener otra de respaldo (datos del celular); las capturas de cada fase quedan en el repositorio como evidencia si algo falla |

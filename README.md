@@ -11,15 +11,15 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 | 0 | Configuración del repositorio y del entorno | — | Hecha |
 | 1 | Diseño: arquitectura, modelo de datos, herramientas MCP | Avance 1 | Hecha |
 | 2 | Base de datos y datos de prueba | Avance 2 | Hecha |
-| 3 | Servidor MCP | Avance 2 | Construido, probado y registrado en Claude Desktop; faltan las capturas de uso |
+| 3 | Servidor MCP | Avance 2 | Hecha: probado en el MCP Inspector ([línea de comandos](mcp/evidencias/inspector-cli.md) e [interfaz web](mcp/evidencias/inspector-web.md)) y registrado en Claude Desktop |
 | 4 | Automatización: canal de Telegram en n8n | Avance 2 | Hecha: probada con el bot real ([evidencia](automatizacion/evidencias/prueba-con-el-bot.md)) |
 | 5 | Agente de IA | Avance 2 | Hecha: probada con el bot y el modelo reales ([evidencia](agente/evidencias/prueba-con-el-bot.md)) |
-| 6 | Recordatorios e indicadores | Entrega final | Pendiente |
-| 7 | Seguridad | Entrega final | Pendiente |
-| 8 | Integración y pruebas de punta a punta | Entrega final | Pendiente |
-| 9 | Documentación final y sustentación en vivo | Entrega final | Pendiente |
+| 6 | Recordatorios e indicadores | Entrega final | Hecha: recordatorios probados con el bot real ([evidencia](automatizacion/evidencias/prueba-de-recordatorios.md)) e indicadores contados a mano ([evidencia](datos/evidencias/indicadores.md)) |
+| 7 | Seguridad | Entrega final | Hecha: [matriz de exposición](seguridad/matriz-de-exposicion.md) y [prueba de inyección](seguridad/prueba-de-inyeccion.md) |
+| 8 | Integración y pruebas de punta a punta | Entrega final | Hecha: tres criterios de aceptación comprobados con el bot real; el cuarto, la consulta desde Claude Desktop, se ejecuta con la [guía de sustentación](docs/guia-de-sustentacion.md#paso-8--claude-desktop-consulta-y-modifica) |
+| 9 | Documentación final y sustentación en vivo | Entrega final | Hecha: este README, la [guía de sustentación](docs/guia-de-sustentacion.md) y la [guía desde cero](docs/guia-desde-cero.md); falta el ensayo del autor |
 
-El detalle de cada fase está en [docs/plan-de-trabajo.md](docs/plan-de-trabajo.md).
+El detalle de cada fase está en [docs/plan-de-trabajo.md](docs/plan-de-trabajo.md). Para entender el proyecto desde cero, [docs/guia-desde-cero.md](docs/guia-desde-cero.md); para la demostración en vivo, paso a paso y con capturas, [docs/guia-de-sustentacion.md](docs/guia-de-sustentacion.md).
 
 ## El caso
 
@@ -89,7 +89,7 @@ El diseño completo, con el modelo de datos y las herramientas MCP, está en [do
 
 ## Cómo instalar y ejecutar
 
-Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la base de datos, el servidor MCP y el flujo de Telegram con su agente.
+Estos pasos dejan funcionando las cinco piezas: n8n con sus flujos, la base de datos, el agente, el servidor MCP en Claude Desktop y la página de indicadores.
 
 **Requisitos:** Docker Desktop, Git y Node.js 20.10 o superior. Las cuentas externas (Telegram, Supabase y el modelo de lenguaje) se crean siguiendo [docs/configuracion-manual.md](docs/configuracion-manual.md).
 
@@ -118,19 +118,33 @@ Esta sección crece con cada fase. Hoy deja funcionando el entorno de n8n, la ba
    ```
 
    El segundo comando imprime el bloque que se pega en la configuración de Claude Desktop. El detalle está en [mcp/README.md](mcp/README.md#registrar-en-claude-desktop).
-7. Importar los flujos en n8n y publicar el de Telegram, con el túnel abierto: los pasos están en [automatizacion/README.md](automatizacion/README.md#importar-y-activar).
+7. Importar los cinco flujos en n8n y publicar el de Telegram, con el túnel abierto: los pasos están en [automatizacion/README.md](automatizacion/README.md#importar-y-activar). Los dos flujos de recordatorios y el de indicadores no necesitan el túnel.
 8. Registrar el chat del personal que recibe los avisos del agente, con la sentencia de [datos/README.md](datos/README.md#personal-de-la-clínica). Qué hace el agente y cómo probarlo está en [agente/README.md](agente/README.md).
+9. Abrir el reporte de indicadores, con su flujo publicado: <http://localhost:5678/webhook/indicadores>. Las cuatro consultas están en [datos/indicadores.sql](datos/indicadores.sql).
+
+### Comprobar que funciona
+
+Cada pieza tiene pruebas automáticas. Usan una base PostgreSQL y un n8n desechables, en Docker: no tocan Supabase ni el n8n del proyecto.
+
+```bash
+bash datos/pruebas/ejecutar.sh          # la base de datos y los indicadores
+(cd mcp && npm test)                    # el servidor MCP
+(cd automatizacion && npm test)         # los flujos de n8n y el agente
+bash scripts/pruebas/ejecutar.sh        # el script del túnel
+```
+
+La comprobación con el sistema real, mensaje por mensaje, es la [guía de sustentación](docs/guia-de-sustentacion.md).
 
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
 |---|---|
-| [`automatizacion/`](automatizacion/) | Flujos de n8n exportados en JSON |
+| [`automatizacion/`](automatizacion/) | Flujos de n8n exportados en JSON, con el código y las consultas de cada nodo, sus pruebas y las evidencias |
 | [`agente/`](agente/) | Prompt del sistema, herramientas, esquema de la salida, casos de prueba y bitácora de decisiones |
 | [`mcp/`](mcp/) | Código del servidor MCP, `package.json` y configuración de Claude Desktop |
-| [`datos/`](datos/) | Esquema de la base, datos de prueba y consultas de los indicadores |
+| [`datos/`](datos/) | Esquema de la base, datos de prueba, consultas de los indicadores y preparación de la demostración |
 | [`seguridad/`](seguridad/) | Matriz de exposición y prueba de inyección con capturas |
-| [`docs/`](docs/) | Diseño, plan de trabajo y guía de configuración |
+| [`docs/`](docs/) | Diseño, plan de trabajo, guía de configuración, guía desde cero y guía de sustentación |
 | [`scripts/`](scripts/) | Utilidades del entorno local |
 
 ## Bitácora de uso de IA
@@ -147,3 +161,6 @@ El enunciado permite usar IA con dos condiciones: registrar el uso aquí y poder
 | 2026-12-10 | Claude Code | Correcciones del túnel, flujo de solicitudes por Telegram en n8n, sus pruebas y su documentación | Pendiente |
 | 2026-12-10 | Claude Code | Agente de IA en n8n: regla de urgencias, herramientas, validación de la salida, bitácora, tabla del personal, pruebas y documentación | Pendiente |
 | 2026-12-10 | Claude Code | Prueba del agente con el bot y el modelo reales: cambio de modelo, ajuste del prompt, conversación por Telegram, capturas y documento de evidencias | Pendiente |
+| 2026-12-11 | Claude Code | Seguridad: matriz de exposición, tres pruebas de inyección por Telegram con sus capturas, prueba automática del motivo de la cita y revisión del historial de Git | Pendiente |
+| 2026-12-11 | Claude Code | Flujos de recordatorio de cita y de aviso de vacuna, consultas y página de los indicadores, sus pruebas, la ejecución con el bot real y los documentos de evidencia | Pendiente |
+| 2026-12-11 | Claude Code | Capturas del MCP Inspector, guía de sustentación en vivo, guía desde cero, script que prepara los datos de la demostración y versión final de este README | Pendiente |

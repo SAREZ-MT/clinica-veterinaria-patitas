@@ -307,4 +307,4 @@ Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan 
 
 ## Siguiente paso
 
-Los recordatorios y los indicadores de la fase 6. Antes de una demostración, repetir la [prueba con el modelo real](#probar-con-el-modelo-real) con un mensaje. El diseño original del agente está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#8-agente-de-ia).
+El agente está terminado. Los recordatorios y los indicadores, que no pasan por el agente, están en [automatizacion/README.md](../automatizacion/README.md). Antes de una demostración, repetir la [prueba con el modelo real](#probar-con-el-modelo-real) con un mensaje. El diseño original del agente está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#8-agente-de-ia).
