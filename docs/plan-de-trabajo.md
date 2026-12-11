@@ -252,6 +252,7 @@ Son los criterios de aceptación del caso. Cada uno que falle en vivo descuenta 
 | Riesgo | Cómo se atiende |
 |---|---|
 | La dirección del túnel cambia en cada arranque | `scripts/tunel.sh` la actualiza y reinicia n8n; se abre el túnel antes de la demostración y no se cierra |
+| Cloudflare niega el túnel con el error 429 (pasó el 10 de diciembre, dos veces) | Abrir el túnel con tiempo antes de la sustentación y no cerrarlo; en la fase 8 se evalúa un túnel con dirección fija que no dependa de ese cupo |
 | El nivel gratuito del modelo de lenguaje alcanza su límite | Tener configurado un segundo proveedor gratuito en n8n |
 | La demostración es en vivo y depende de internet | Ensayarla antes con la conexión que se va a usar y tener otra de respaldo (datos del celular); las capturas de cada fase quedan en el repositorio como evidencia si algo falla |
 | El enunciado pide equipos de 4 y este proyecto es individual | Confirmarlo con el docente antes del Avance 1 |
