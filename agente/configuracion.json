@@ -1,4 +1,4 @@
 {
-  "modelo": "models/gemini-2.5-flash",
+  "modelo": "models/gemini-3.5-flash-lite",
   "umbral_de_confianza": 0.7
 }

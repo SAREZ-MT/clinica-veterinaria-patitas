@@ -227,6 +227,17 @@ describe("la decisión de una urgencia", () => {
 });
 
 describe("la salida con esquema fijo", () => {
+  test("el prompt del sistema termina con un ejemplo de salida que cumple el esquema", () => {
+    // Con el esquema solo, un modelo liviano devolvió el esquema copiado. El
+    // ejemplo le muestra un objeto con valores; si deja de cumplir el esquema,
+    // enseñaría una salida que el flujo rechaza.
+    const prompt = readFileSync(new URL("../../agente/prompt-del-sistema.md", import.meta.url), "utf8");
+    const ejemplo = prompt.trim().split("\n").at(-1);
+    const { salida, errores } = leerSalida(ejemplo);
+    assert.deepEqual(errores, []);
+    assert.deepEqual(salida, JSON.parse(ejemplo));
+  });
+
   test("una salida completa se acepta, también dentro de un bloque de código", () => {
     const salida = salidaValida();
     assert.deepEqual(leerSalida(JSON.stringify(salida)), { salida, errores: [] });
@@ -242,6 +253,18 @@ describe("la salida con esquema fijo", () => {
       datos: { mascota: "Rocky", fecha: "2027-01-18", hora: "10:00", motivo: "Control general" },
     });
     assert.deepEqual(leerSalida(JSON.stringify(salida)).errores, []);
+  });
+
+  test("un salto de línea que el modelo deja dentro de un nombre de campo no invalida la salida", () => {
+    // Lo hizo el modelo real en 2 de 37 mensajes: «"es_urgencia\n": false» y «"escal\nar": true».
+    const salida = salidaValida();
+    const texto = JSON.stringify(salida);
+    for (const roto of [texto.replace('"es_urgencia"', '"es_urgencia\n"'), texto.replace('"escalar"', '"escal\r\nar"')]) {
+      assert.notEqual(roto, texto);
+      assert.deepEqual(leerSalida(roto), { salida, errores: [] });
+    }
+    // Quitado el salto, se valida igual que siempre: un campo mal escrito sigue sin aceptarse.
+    assert.equal(leerSalida(texto.replace('"escalar"', '"escal\nando"')).salida, null);
   });
 
   test("lo que no es un objeto JSON no se acepta", () => {

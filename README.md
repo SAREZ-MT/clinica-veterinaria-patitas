@@ -13,7 +13,7 @@ El sistema recibe solicitudes por Telegram, las clasifica con un agente de IA, l
 | 2 | Base de datos y datos de prueba | Avance 2 | Hecha |
 | 3 | Servidor MCP | Avance 2 | Construido, probado y registrado en Claude Desktop; faltan las capturas de uso |
 | 4 | Automatización: canal de Telegram en n8n | Avance 2 | Hecha: probada con el bot real ([evidencia](automatizacion/evidencias/prueba-con-el-bot.md)) |
-| 5 | Agente de IA | Avance 2 | Construido y probado en local; falta la prueba con el modelo real |
+| 5 | Agente de IA | Avance 2 | Construido y probado, también con el modelo real; falta la evidencia por Telegram |
 | 6 | Recordatorios e indicadores | Entrega final | Pendiente |
 | 7 | Seguridad | Entrega final | Pendiente |
 | 8 | Integración y pruebas de punta a punta | Entrega final | Pendiente |

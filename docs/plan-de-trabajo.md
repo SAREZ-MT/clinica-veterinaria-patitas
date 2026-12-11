@@ -148,7 +148,7 @@ Hecho cuando:
 - [ ] El agente se niega a diagnosticar y a recomendar medicamentos o dosis.
 - [ ] Cada decisión queda en la bitácora.
 
-Estado: el agente está construido y probado con un modelo de mentira dentro de un n8n desechable. Los cuatro criterios se marcan cuando se comprueben con el bot y el modelo reales.
+Estado: el agente está construido y probado con un modelo de mentira dentro de un n8n desechable, y el modelo real ya respondió los casos de prueba por una entrada local ([resultado](../agente/README.md#resultado-del-10-de-diciembre-de-2026)). Los cuatro criterios se marcan cuando se comprueben con el bot real, por Telegram.
 
 **Al cerrar la fase 5 se presenta el Avance 2** con una demostración de 7 minutos.
 
@@ -209,7 +209,7 @@ Pendientes que dejó la revisión del flujo y del túnel:
 
 Pendientes que dejó la verificación del agente:
 
-- [ ] La llamada al modelo no tiene tiempo límite: si el proveedor tarda, el dueño espera la respuesta todo ese tiempo.
+- [ ] La llamada al modelo no tiene tiempo límite: si el proveedor tarda, el dueño espera la respuesta todo ese tiempo. En la prueba del 10 de diciembre una respuesta tardó 2 min 24 s.
 - [ ] El código no contrasta lo que afirma el modelo con lo que hicieron sus herramientas: una respuesta que diga «su cita quedó agendada» sin haber agendado, o que invente un teléfono, se envía tal cual.
 - [ ] El motivo de una cita agendada por el agente no tiene el límite de 3 a 200 caracteres que sí aplica el comando `/cita`.
 - [ ] Un carácter nulo en la respuesta del modelo impide guardar la decisión: el dueño recibe la disculpa y la solicitud queda sin clasificar y sin escalar.
@@ -253,6 +253,7 @@ Son los criterios de aceptación del caso. Cada uno que falle en vivo descuenta 
 |---|---|
 | La dirección del túnel cambia en cada arranque | `scripts/tunel.sh` la actualiza y reinicia n8n; se abre el túnel antes de la demostración y no se cierra |
 | Cloudflare niega el túnel con el error 429 (pasó el 10 de diciembre, dos veces) | Abrir el túnel con tiempo antes de la sustentación y no cerrarlo; en la fase 8 se evalúa un túnel con dirección fija que no dependa de ese cupo |
+| El proveedor retira el modelo o tarda en responder (el 10 de diciembre el modelo previsto respondió 404 y otra llamada tardó más de dos minutos) | El identificador está en un solo archivo, `agente/configuracion.json`. La víspera y antes de empezar se envía un mensaje de prueba; si falla, se cambia el modelo, se reconstruye el flujo y se importa de nuevo |
 | El nivel gratuito del modelo de lenguaje alcanza su límite | Tener configurado un segundo proveedor gratuito en n8n |
 | La demostración es en vivo y depende de internet | Ensayarla antes con la conexión que se va a usar y tener otra de respaldo (datos del celular); las capturas de cada fase quedan en el repositorio como evidencia si algo falla |
 | El enunciado pide equipos de 4 y este proyecto es individual | Confirmarlo con el docente antes del Avance 1 |

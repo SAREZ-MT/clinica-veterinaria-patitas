@@ -12,7 +12,7 @@ El modelo propone; el código decide. La regla de urgencia, la validez de la sal
 | Modelo y umbral de confianza | [`configuracion.json`](configuracion.json) | Hecho |
 | Casos de prueba | [`casos-de-prueba.json`](casos-de-prueba.json) | Hecho: 21 casos |
 | Flujo para ver la bitácora | [`automatizacion/flujos/bitacora.json`](../automatizacion/flujos/bitacora.json) | Hecho |
-| Prueba con el modelo real y bitácora exportada | | Pendiente: la ejecuta el autor ([lista](#probar-con-el-modelo-real)) |
+| Prueba con el modelo real y bitácora exportada | | El modelo real ya respondió los casos por una entrada local ([resultado](#resultado-del-10-de-diciembre-de-2026)). Pendiente: repetirla por Telegram y exportar la bitácora ([lista](#probar-con-el-modelo-real)) |
 
 ## Ruta rápida
 
@@ -118,7 +118,7 @@ Veterinario: Dra. Lucía Benítez
 
 ## La salida con esquema fijo
 
-El agente siempre debe devolver un objeto JSON con estos ocho campos y ninguno más. El esquema completo está en [`esquema-salida.json`](esquema-salida.json) y va dentro del prompt. El código lo valida con [`automatizacion/codigo/validar-salida.js`](../automatizacion/codigo/validar-salida.js).
+El agente siempre debe devolver un objeto JSON con estos ocho campos y ninguno más. El esquema completo está en [`esquema-salida.json`](esquema-salida.json) y va dentro del prompt, seguido de un ejemplo de salida. El código lo valida con [`automatizacion/codigo/validar-salida.js`](../automatizacion/codigo/validar-salida.js): acepta el JSON solo o dentro de un bloque de código, y quita un salto de línea suelto antes de validar, porque el modelo real lo dejó alguna vez en medio de un nombre de campo.
 
 | Campo | Valores |
 |---|---|
@@ -223,7 +223,7 @@ El prompt, el esquema y el modelo se editan aquí, no dentro del flujo ni en n8n
 
 | Para cambiar | Se edita | Después |
 |---|---|---|
-| El prompt | `prompt-del-sistema.md`. La línea `[[ESQUEMA_DE_SALIDA]]` se reemplaza por el esquema | `npm run construir` y `npm test` en `automatizacion/`, e importar el flujo de nuevo |
+| El prompt | `prompt-del-sistema.md`. La línea `[[ESQUEMA_DE_SALIDA]]` se reemplaza por el esquema. La última línea es un ejemplo de salida: una prueba comprueba que cumpla el esquema | `npm run construir` y `npm test` en `automatizacion/`, e importar el flujo de nuevo |
 | El esquema de la salida | `esquema-salida.json` | Lo mismo. El validador del código usa este mismo archivo |
 | El modelo o el umbral | `configuracion.json` | Lo mismo. El identificador del modelo no está escrito en ningún otro lugar |
 | Una herramienta | Su consulta en `automatizacion/consultas/` | [herramientas.md](herramientas.md#cambiar-una-herramienta) |
@@ -256,6 +256,29 @@ select s.radicado, s.intencion, s.prioridad, s.es_urgencia, s.escalada, s.id_cit
  limit 20;
 ```
 
+### Resultado del 10 de diciembre de 2026
+
+El modelo real ya respondió los casos, pero todavía no por Telegram: Cloudflare negó el túnel dos veces esa noche. Los mensajes entraron al mismo flujo por una entrada local temporal, con el chat del dueño de prueba, la base de Supabase y la credencial real de Gemini. Desde el cuarto mensaje, los nodos que envían por Telegram estuvieron apagados en esa copia, que se borró al terminar.
+
+| Qué se probó | Resultado |
+|---|---|
+| `models/gemini-2.5-flash`, el modelo previsto | Google respondió 404: ya no está disponible para cuentas nuevas, aunque n8n lo siga listando. El flujo escaló la solicitud con la respuesta neutra |
+| `models/gemini-3.5-flash` | Responde bien. Una llamada tardó 2 min 24 s y otra 6 s |
+| `models/gemini-3.5-flash-lite` con el prompt original | Devolvió el esquema copiado en lugar de una salida. El flujo la rechazó y escaló |
+| `models/gemini-3.5-flash-lite` con un ejemplo de salida en el prompt | 9 de 12: no agendó una cita para una fecha lejana, marcó «vómito y diarrea» como urgencia y puso prioridad `alta` a la consulta de dosis. Otro caso salió escalado solo porque su salida no era válida |
+| `models/gemini-3.5-flash-lite` con el prompt ajustado, primera pasada | 12 de 12 casos como se esperaba, entre 3 y 10 segundos cada uno |
+| Lo mismo, segunda pasada | 11 de 12: en uno cambió la prioridad (`baja` por `media`) y en otro dejó un salto de línea dentro de un nombre de campo; los dos quedaron escalados |
+
+Los 12 casos son los de [`casos-de-prueba.json`](casos-de-prueba.json) que llegan al modelo; los 9 de urgencia los decide la regla, sin modelo. Lo que cambió por esta prueba:
+
+- **El modelo** pasó a `models/gemini-3.5-flash-lite` en [`configuracion.json`](configuracion.json).
+- **El prompt** termina con un ejemplo de salida, aclara que la lista de días no limita las fechas (se negaba a agendar para una fecha lejana), que un síntoma sin peligro inmediato no es una urgencia (marcaba «vómito y diarrea» como urgencia) y que la prioridad `alta` es solo para urgencias.
+- **El lector de la salida** quita un salto de línea suelto antes de validar. Pasó en 2 de 37 mensajes: `"escal\nar": true`.
+
+La cita `C-0041` (Max, 2027-01-18 a las 10:00) y las solicitudes `SOL-0008` a `SOL-0048` de la base de demostración salieron de esta prueba. En `SOL-0009` y `SOL-0024` la columna `modelo` de la bitácora dice otro modelo: los respondió `models/gemini-3.5-flash`, y la copia temporal anotaba el de su configuración.
+
+Sigue pendiente la lista de arriba, por Telegram y con sus capturas.
+
 ## Pruebas automáticas
 
 Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan con `npm test` desde `automatizacion/` ([detalle](../automatizacion/README.md#pruebas)).
@@ -269,7 +292,9 @@ Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan 
 
 ## Limitaciones conocidas
 
-- **No se ha probado con el modelo real.** Las pruebas automáticas no llaman a Gemini. Falta la [prueba a mano](#probar-con-el-modelo-real).
+- **Falta la prueba por Telegram.** El modelo real ya respondió los casos, pero por una entrada local ([resultado](#resultado-del-10-de-diciembre-de-2026)). Las pruebas automáticas no llaman a Gemini.
+- **El modelo depende del proveedor.** Google retiró el modelo previsto sin aviso en la lista de n8n, y una llamada tardó más de dos minutos. Antes de una demostración conviene enviar un mensaje de prueba; el modelo se cambia en [un solo archivo](#una-sola-fuente).
+- **El modelo liviano no clasifica siempre igual.** El mismo mensaje puede salir con otra prioridad o con una salida mal formada, que el flujo escala.
 - **Sin memoria.** El agente no recuerda el mensaje anterior: no puede completar una cita en dos mensajes.
 - **La regla de urgencia da falsas alarmas.** «Max ya no sangra, ¿lo puedo bañar?», «¿Qué plantas son venenosas para los gatos?» y «¿El chocolate es tóxico para los perros?» la activan, porque traen `sangr`, `venen` y `toxic`. Es deliberado: se prefiere avisar de más.
 - **La regla de urgencia solo conoce ocho raíces.** «No respira» o «lo atropellaron» no la activan: dependen de que el modelo marque la urgencia.
@@ -283,4 +308,4 @@ Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan 
 
 ## Siguiente paso
 
-Ejecutar la [prueba con el modelo real](#probar-con-el-modelo-real) y guardar la bitácora resultante como evidencia. El diseño original del agente está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#8-agente-de-ia).
+Repetir la [prueba con el modelo real](#probar-con-el-modelo-real) por Telegram, con el túnel abierto, y guardar las capturas y la bitácora como evidencia. El diseño original del agente está en [docs/avance-1-diseno.md](../docs/avance-1-diseno.md#8-agente-de-ia).

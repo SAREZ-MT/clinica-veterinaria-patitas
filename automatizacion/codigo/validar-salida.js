@@ -79,11 +79,21 @@ export function leerSalida(texto) {
     return { salida: null, errores: ["El agente no devolvió texto."] };
   }
   const bloque = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(texto.trim());
+  const json = bloque ? bloque[1] : texto;
   let valor;
   try {
-    valor = JSON.parse(bloque ? bloque[1] : texto);
+    valor = JSON.parse(json);
   } catch {
-    return { salida: null, errores: ["La salida no es JSON."] };
+    // El modelo real dejó a veces un salto de línea en medio de un nombre de
+    // campo: «"escal\nar": true». Un salto de línea suelto nunca es válido
+    // dentro de un texto JSON y fuera de él no significa nada, así que quitarlo
+    // no cambia una salida válida. Lo que resulte se valida igual contra el
+    // esquema.
+    try {
+      valor = JSON.parse(json.replace(/[\r\n]+/g, ""));
+    } catch {
+      return { salida: null, errores: ["La salida no es JSON."] };
+    }
   }
   const errores = incumplimientos(valor, ESQUEMA_DE_SALIDA);
   return errores.length > 0 ? { salida: null, errores } : { salida: valor, errores };

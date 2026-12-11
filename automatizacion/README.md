@@ -8,7 +8,7 @@ Las reglas de la clínica (domingos, horario, cupos) las aplica la base de datos
 |---|---|
 | Flujo de solicitudes por Telegram, con el agente (`flujos/solicitudes.json`) | Hecho, con 242 pruebas automáticas |
 | Flujo para ver la bitácora del agente (`flujos/bitacora.json`) | Hecho |
-| Prueba con el bot real | Comandos de la fase 4: hecha ([evidencias](evidencias/prueba-con-el-bot.md)). Agente con el modelo real: pendiente, la ejecuta el autor ([lista](../agente/README.md#probar-con-el-modelo-real)) |
+| Prueba con el bot real | Comandos de la fase 4: hecha ([evidencias](evidencias/prueba-con-el-bot.md)). Agente con el modelo real: hecha por una entrada local ([resultado](../agente/README.md#resultado-del-10-de-diciembre-de-2026)); falta repetirla por Telegram ([lista](../agente/README.md#probar-con-el-modelo-real)) |
 | Flujos programados de recordatorios (cita 24 h, vacuna 7 días) | Pendiente · fase 6 |
 
 ## Ruta rápida
@@ -482,4 +482,4 @@ Cada archivo de `codigo/` que es un nodo exporta una función pura, que las prue
 - **Si falla el código que decide, la cita que agendó el agente no se confirma.** Si fallan `Decidir la atención`, `Registrar la decisión` o `Preparar la respuesta`, quien escribió recibe la disculpa. La cita queda en la base y en la solicitud.
 - **Los rechazos de la base se reconocen por su texto**, no por su código ([detalle](#validaciones-y-errores)). Una regla nueva de `agendar_cita` que no esté en la lista recibe la disculpa hasta que se añada.
 - **La fecha del ejemplo es fija** (`2027-01-18`). Es una muestra del formato, no una fecha disponible.
-- **El agente no se ha probado todavía con el bot real ni con el modelo real.** Los comandos de la fase 4 sí ([evidencias](evidencias/prueba-con-el-bot.md)). Las pruebas automáticas usan un Telegram y un modelo de mentira: falta ver cómo responde Gemini a los [casos de prueba](../agente/casos-de-prueba.json).
+- **El agente no se ha probado todavía por Telegram con el bot real.** Los comandos de la fase 4 sí ([evidencias](evidencias/prueba-con-el-bot.md)). Las pruebas automáticas usan un Telegram y un modelo de mentira. El modelo real ya respondió los [casos de prueba](../agente/casos-de-prueba.json), pero por una entrada local ([resultado](../agente/README.md#resultado-del-10-de-diciembre-de-2026)).

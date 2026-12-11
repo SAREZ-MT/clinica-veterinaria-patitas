@@ -515,7 +515,9 @@ describe("el agente", () => {
     const prompt = leerArchivo("../../agente/prompt-del-sistema.md").trim();
     const esquema = JSON.stringify(JSON.parse(leerArchivo("../../agente/esquema-salida.json")), null, 2);
     assert.equal(options.systemMessage, prompt.replace("[[ESQUEMA_DE_SALIDA]]", esquema));
-    assert.ok(options.systemMessage.endsWith(esquema), "el esquema es lo último del prompt");
+    assert.ok(options.systemMessage.includes(esquema), "el esquema está dentro del prompt");
+    // Lo último es el ejemplo de salida: con el esquema al final, un modelo liviano lo devolvió copiado.
+    assert.ok(options.systemMessage.endsWith(prompt.split("\n").at(-1)), "el ejemplo de salida es lo último del prompt");
     // El prompt es texto fijo: no es una expresión de n8n ni cambia con cada mensaje.
     assert.doesNotMatch(options.systemMessage, /^=|\{\{|\$json/);
   });
