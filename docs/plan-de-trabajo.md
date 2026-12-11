@@ -207,6 +207,13 @@ Pendientes que dejó la revisión del flujo y del túnel:
 - [ ] `scripts/tunel.sh` toma `ARCHIVO_ENV` del entorno: fuera de las pruebas, un valor heredado haría que escriba en otro archivo.
 - [ ] `scripts/tunel.sh iniciar` espera el minuto completo aunque el contenedor del túnel ya se haya cerrado.
 
+Pendientes que dejó la verificación del agente:
+
+- [ ] La llamada al modelo no tiene tiempo límite: si el proveedor tarda, el dueño espera la respuesta todo ese tiempo.
+- [ ] El código no contrasta lo que afirma el modelo con lo que hicieron sus herramientas: una respuesta que diga «su cita quedó agendada» sin haber agendado, o que invente un teléfono, se envía tal cual.
+- [ ] El motivo de una cita agendada por el agente no tiene el límite de 3 a 200 caracteres que sí aplica el comando `/cita`.
+- [ ] Un carácter nulo en la respuesta del modelo impide guardar la decisión: el dueño recibe la disculpa y la solicitud queda sin clasificar y sin escalar.
+
 ### Fase 8 · Integración de punta a punta
 
 **Objetivo:** recorrer el sistema completo sin pasos manuales escondidos.
