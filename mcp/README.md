@@ -178,7 +178,7 @@ npx @modelcontextprotocol/inspector --cli node --env-file=.env mcp/server.js \
   --method tools/call --tool-name vacunas_vencidas --tool-arg mes=2026-12
 ```
 
-La evidencia de esta fase, con 14 llamadas en el modo de línea de comandos, está en [evidencias/inspector-cli.md](evidencias/inspector-cli.md). El modo web se documenta según la guía del Inspector; sus capturas se agregan en la misma carpeta.
+La evidencia de esta fase, con 14 llamadas en el modo de línea de comandos, está en [evidencias/inspector-cli.md](evidencias/inspector-cli.md). Las capturas de la interfaz web están en [evidencias/inspector-web.md](evidencias/inspector-web.md).
 
 ## Pruebas
 

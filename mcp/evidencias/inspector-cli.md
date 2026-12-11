@@ -11,7 +11,7 @@ Pruebas del servidor con el [MCP Inspector](https://github.com/modelcontextproto
 
 Las órdenes se muestran como se ejecutan desde la raíz del repositorio. En esta ejecución el archivo de entorno apuntaba a la base local desechable y no a Supabase. Las respuestas largas se recortan y lo indican.
 
-Las capturas de la interfaz web del Inspector y de Claude Desktop contra Supabase se agregan en esta misma carpeta.
+Las capturas de la interfaz web del Inspector están en [inspector-web.md](inspector-web.md).
 
 ## 1. Lista de herramientas
 
