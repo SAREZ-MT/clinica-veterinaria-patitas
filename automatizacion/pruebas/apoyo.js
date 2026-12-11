@@ -330,7 +330,7 @@ export async function conversarEnN8n(mensajes, { chatsBloqueados = [], verBitaco
         process.env.IMAGEN_N8N,
         "-c", guion,
       ],
-      { maxBuffer: 64 * 1024 * 1024, timeout: 420_000 },
+      { maxBuffer: 64 * 1024 * 1024, timeout: 600_000 },
     );
     const [, exportado, conversacion, ejecucion] = stdout.split(`${MARCA}\n`);
     const { webhook, entregas, registro } = jsonDe(conversacion);

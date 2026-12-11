@@ -15,7 +15,7 @@ function tipoDe(valor) {
  * Los incumplimientos de un valor frente a un esquema, uno por línea y con el
  * nombre del campo. Entiende lo que usa esquema-salida.json: `type`, `enum`,
  * `required`, `properties`, `additionalProperties: false`, `minimum`,
- * `maximum`, `minLength` y `maxLength`.
+ * `maximum`, `minLength`, `maxLength` y `pattern`.
  *
  * @param {unknown} valor
  * @param {object} esquema
@@ -42,6 +42,11 @@ export function incumplimientos(valor, esquema, campo = "la salida") {
     const letras = Array.from(valor).length;
     if (letras < (esquema.minLength ?? 0) || letras > (esquema.maxLength ?? Infinity)) {
       errores.push(`${campo}: debe tener entre ${esquema.minLength ?? 0} y ${esquema.maxLength} caracteres; tiene ${letras}.`);
+    } else if (esquema.pattern !== undefined && !new RegExp(esquema.pattern, "u").test(valor)) {
+      // `pattern` busca en cualquier parte del texto, como en JSON Schema: «\S» pide
+      // al menos un carácter que no sea un espacio. Solo se mira si el largo es
+      // válido: de un texto vacío ya se dijo lo que tiene.
+      errores.push(`${campo}: no tiene la forma que pide el esquema (${esquema.pattern}).`);
     }
   }
   if (tipo === "object") {

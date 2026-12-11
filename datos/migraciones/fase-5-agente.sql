@@ -64,8 +64,9 @@ end;
 $$;
 
 -- Convierte un texto en hora. Devuelve vacío si no es una hora real con el
--- formato HH:MM.
+-- formato HH:MM. La hora puede venir con un solo dígito.
 --   hora_valida('10:30') devuelve 10:30
+--   hora_valida('9:30')  devuelve 09:30
 --   hora_valida('25:00') devuelve vacío
 create or replace function hora_valida(p_texto text)
 returns time

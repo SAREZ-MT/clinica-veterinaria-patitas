@@ -1,6 +1,7 @@
 // Nodo «Confirmar la cita»: la base agendó la cita; se le confirma al dueño.
 
-import { lineaDeRadicado, mensajeParaTelegram } from "./comun.js";
+import { mensajeParaTelegram } from "./comun.js";
+import { textoDeLaConfirmacion } from "./confirmacion.js";
 
 /**
  * @param {object} pedido Lo que entregó «Redactar la respuesta»: el chat, el radicado y la cita pedida.
@@ -11,16 +12,7 @@ export function confirmarCita(pedido, fila) {
   const { id_mascota, mascota, fecha, hora } = pedido.cita;
   return mensajeParaTelegram(
     pedido.chat_id,
-    [
-      "Su cita quedó agendada.",
-      "",
-      lineaDeRadicado(pedido.radicado),
-      `Cita: ${fila.id_cita}`,
-      `Mascota: ${mascota} (${id_mascota})`,
-      `Fecha: ${fecha}`,
-      `Hora: ${hora}`,
-      `Veterinario: ${fila.veterinario}`,
-    ].join("\n"),
+    textoDeLaConfirmacion({ radicado: pedido.radicado, id_cita: fila.id_cita, mascota, id_mascota, fecha, hora, veterinario: fila.veterinario }),
   );
 }
 

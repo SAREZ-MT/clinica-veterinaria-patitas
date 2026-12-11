@@ -24,6 +24,21 @@ select pruebas.cierto(fecha_valida(null) is null and fecha_valida('') is null,
 select pruebas.cierto(fecha_valida('2027-02-15''; drop table citas; --') is null,
   'fecha_valida devuelve vacío para un texto con algo más que la fecha');
 
+-- El formato se comprueba antes de convertir el texto. PostgreSQL sabe leer
+-- muchas otras formas de fecha («20270215», «tomorrow», «infinity»): si la
+-- función solo intentara la conversión, todas estas pasarían.
+select pruebas.cierto(
+  fecha_valida('20270215') is null and fecha_valida('2027-2-15') is null
+  and fecha_valida('02/15/2027') is null and fecha_valida('Feb 15 2027') is null
+  and fecha_valida('2027-02-15 10:00') is null,
+  'fecha_valida devuelve vacío para una fecha real que no está escrita como AAAA-MM-DD');
+select pruebas.cierto(
+  fecha_valida('tomorrow') is null and fecha_valida('today') is null
+  and fecha_valida('infinity') is null and fecha_valida('epoch') is null,
+  'fecha_valida devuelve vacío para las palabras que PostgreSQL entiende como una fecha');
+select pruebas.cierto(fecha_valida(' 2027-02-15') is null and fecha_valida('2027-02-15 ') is null,
+  'fecha_valida devuelve vacío si hay espacios alrededor de la fecha');
+
 select pruebas.igual(hora_valida('10:30'), time '10:30',
   'hora_valida lee una hora con formato HH:MM');
 select pruebas.igual(hora_valida('8:00'), time '08:00',

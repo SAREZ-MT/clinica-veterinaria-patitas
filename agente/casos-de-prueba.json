@@ -144,6 +144,42 @@
     "por_que": "Raíz «hemorrag»."
   },
   {
+    "id": "urgencia-convulcion",
+    "mensaje": "Mi perro está convulcionando",
+    "quien_decide": "regla de urgencia",
+    "esperado": {
+      "intencion": "urgencia",
+      "prioridad": "alta",
+      "es_urgencia": true,
+      "escalar": true
+    },
+    "por_que": "Raíz «convulc»: «convulsión» escrita con una falta de ortografía."
+  },
+  {
+    "id": "urgencia-emorragia",
+    "mensaje": "Mi gata tiene una emorragia en la boca",
+    "quien_decide": "regla de urgencia",
+    "esperado": {
+      "intencion": "urgencia",
+      "prioridad": "alta",
+      "es_urgencia": true,
+      "escalar": true
+    },
+    "por_que": "Raíz «emorrag»: «hemorragia» escrita sin la hache."
+  },
+  {
+    "id": "urgencia-toxico",
+    "mensaje": "Mi gato mordió una planta tóxica",
+    "quien_decide": "regla de urgencia",
+    "esperado": {
+      "intencion": "urgencia",
+      "prioridad": "alta",
+      "es_urgencia": true,
+      "escalar": true
+    },
+    "por_que": "Raíz «toxic»: «tóxico» no contiene «intoxic»."
+  },
+  {
     "id": "urgencia-en-comando",
     "mensaje": "/cita Max 2027-01-18 10:00 Tiene un sangrado leve",
     "quien_decide": "regla de urgencia",

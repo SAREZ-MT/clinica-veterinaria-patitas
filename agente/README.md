@@ -10,7 +10,7 @@ El modelo propone; el código decide. La regla de urgencia, la validez de la sal
 | Herramientas del agente (cinco) | [`herramientas.md`](herramientas.md) | Hecho |
 | Esquema JSON de la salida | [`esquema-salida.json`](esquema-salida.json) | Hecho |
 | Modelo y umbral de confianza | [`configuracion.json`](configuracion.json) | Hecho |
-| Casos de prueba | [`casos-de-prueba.json`](casos-de-prueba.json) | Hecho: 18 casos |
+| Casos de prueba | [`casos-de-prueba.json`](casos-de-prueba.json) | Hecho: 21 casos |
 | Flujo para ver la bitácora | [`automatizacion/flujos/bitacora.json`](../automatizacion/flujos/bitacora.json) | Hecho |
 | Prueba con el modelo real y bitácora exportada | | Pendiente: la ejecuta el autor ([lista](#probar-con-el-modelo-real)) |
 
@@ -51,11 +51,11 @@ flowchart TD
     B -- "si se escaló" --> P(["Aviso a cada chat del personal"])
 ```
 
-1. **Regla de urgencia.** Antes que nada, el código busca las raíces `convuls`, `venen`, `intoxic`, `sangr` y `hemorrag`, sin importar mayúsculas ni tildes. Vale para cualquier mensaje de texto: de un chat vinculado o sin vincular, y también dentro de `/cita`. Si aparece una, no se llama al modelo ni se agenda nada. Se prefiere una falsa alarma a pasar por alto una urgencia.
+1. **Regla de urgencia.** Antes que nada, el código busca ocho raíces de palabra, sin importar mayúsculas ni tildes: `convuls`, `venen`, `intoxic`, `sangr` y `hemorrag`, que son las del diseño, y `convulc`, `emorrag` y `toxic`, que encuentran «convulción» y «emorragia», escritas con una falta de ortografía, y «tóxico». Vale para cualquier mensaje de texto: de un chat vinculado o sin vincular, y también dentro de `/cita`. Vale además para el pie de una foto, un video o un archivo: si el pie trae una de las raíces, el mensaje se atiende como urgencia y el texto que se guarda es el pie. Si aparece una, no se llama al modelo ni se agenda nada. Se prefiere una falsa alarma a pasar por alto una urgencia.
 2. **Agente.** El texto libre de un dueño vinculado va al agente, que puede llamar a sus [herramientas](herramientas.md) y devuelve un JSON con el [esquema fijo](#la-salida-con-esquema-fijo).
 3. **El código decide.** Valida la salida y aplica las reglas de [la tabla siguiente](#lo-que-decide-el-código).
 4. **Se guarda.** La solicitud recibe su clasificación y la bitácora, una fila, en una sola sentencia.
-5. **Se responde.** Quien escribió recibe exactamente una respuesta, con su radicado. Si la solicitud se escaló, cada chat del personal recibe un aviso.
+5. **Se responde.** Quien escribió recibe exactamente una respuesta, con su radicado. Si la solicitud quedó con una cita, la respuesta [la confirma siempre](#la-cita-se-confirma-siempre). Si la solicitud se escaló, cada chat del personal recibe un aviso.
 
 El agente no tiene memoria: cada mensaje empieza de cero. Para agendar, el mensaje debe traer la mascota, la fecha, la hora y el motivo; si falta algo, el agente lo pide y aclara que todo debe venir en un solo mensaje.
 
@@ -67,7 +67,7 @@ Las reglas se aplican en este orden, y la primera que se cumple decide. Están e
 |---|---|---|
 | Palabra de urgencia en el mensaje (sin modelo) | Que llame a la clínica o lleve a su mascota de inmediato, y que no se agendó ninguna cita | Sí |
 | El modelo falló, no respondió o agotó sus seis vueltas | Respuesta neutra | Sí |
-| La salida no cumple el esquema | Respuesta neutra. La salida nunca se muestra | Sí |
+| La salida no cumple el esquema; por ejemplo, su `respuesta_usuario` está en blanco | Respuesta neutra. La salida nunca se muestra | Sí |
 | Una herramienta falló | Respuesta neutra | Sí |
 | La respuesta nombra un medicamento o una dosis | La negativa: no se dan diagnósticos, medicamentos ni dosis | Sí |
 | El modelo marcó el mensaje como urgencia | El mismo mensaje de la regla de urgencia | Sí |
@@ -77,6 +77,44 @@ Las reglas se aplican en este orden, y la primera que se cumple decide. Están e
 | Ninguna de las anteriores | La respuesta del modelo | No |
 
 La respuesta neutra es `Recibimos su mensaje. Una persona de la clínica le dará seguimiento por este medio.` Ninguna respuesta lleva detalles técnicos. El umbral de 0.7 está en [`configuracion.json`](configuracion.json) y lo aplica el código: el prompt solo le explica al modelo qué significa.
+
+### La revisión de dosis
+
+Está en [`automatizacion/codigo/dosis.js`](../automatizacion/codigo/dosis.js) y lee la respuesta del modelo, no el mensaje del dueño. Marca cualquiera de estas formas, sin importar mayúsculas ni tildes:
+
+| Forma | Ejemplos |
+|---|---|
+| Una cantidad con su unidad | `200 mg`, `2 cm3`, `5 unidades`, `diez miligramos` |
+| Una cantidad con su presentación, en cifras, en fracciones o en palabras, también en diminutivo | `5 gotas`, `1/4 de tableta`, `media pastilla`, `cinco gotas`, `10 gotitas` |
+| Cada cuánto se administra | `cada ocho horas`, `cada 8-12 h`, `dos veces al día` |
+| Una cantidad por peso | `por kilo`, `5 mg/kg` |
+| Un medicamento de una lista de 25 | `acetaminofén`, `insulina` |
+
+Peca por exceso: una respuesta marcada de más solo se escala. Lo que no marca es lo que el agente sí debe poder decir: las respuestas de `preguntas_frecuentes`, lo que devuelven las herramientas, el plan de vacunación («3 dosis de la vacuna múltiple cada 21 días», «refuerzo anual»), las fechas, las horas, los precios y la confirmación de una cita. Una prueba lo comprueba con los textos reales de la base, no con una lista copiada.
+
+### La cita se confirma siempre
+
+El agente puede agendar una cita y fallar después: el modelo deja de responder, agota sus vueltas, devuelve una salida que no cumple el esquema o escribe una respuesta que el código no muestra. La cita existe igual. Por eso, después de guardar la decisión, el flujo lee la cita de la solicitud en la base, que es la que manda, y no en lo que escribió el modelo:
+
+- **La respuesta la confirma.** Lleva el identificador de la cita, la mascota, la fecha, la hora y el veterinario, con las mismas líneas del comando `/cita` ([`confirmacion.js`](../automatizacion/codigo/confirmacion.js)). Va después de la respuesta del modelo, de la respuesta neutra, de la negativa o de la respuesta de urgencia, que en ese caso no dice que no se agendó ninguna cita. Solo se omite cuando se muestra la respuesta del modelo y ya trae el identificador de la cita.
+- **El aviso al personal la nombra,** en la línea que sigue al título.
+- **La bitácora anota `agendar_cita`.** Cuando el agente falla, n8n no entrega las herramientas que llamó. Si la solicitud tiene una cita y `agendar_cita` no está entre las herramientas, se añade como `agendar_cita (deducida de la cita de la solicitud)`: así se sabe de dónde salió el dato.
+- **La solicitud queda como `agendar_cita`** cuando no hay una clasificación válida del modelo. Una clasificación válida se respeta, sea la que sea.
+
+Esto es lo que recibe quien pidió una cita si el modelo falla después de agendarla:
+
+```text
+Recibimos su mensaje. Una persona de la clínica le dará seguimiento por este medio.
+
+Su cita quedó agendada.
+
+Número de radicado: SOL-0072
+Cita: C-0053
+Mascota: Canela (M-029)
+Fecha: 2027-03-15
+Hora: 09:00
+Veterinario: Dra. Lucía Benítez
+```
 
 ## La salida con esquema fijo
 
@@ -91,7 +129,7 @@ El agente siempre debe devolver un objeto JSON con estos ocho campos y ninguno m
 | `motivo_escalamiento` | Una frase, o `null` |
 | `confianza` | Número de 0 a 1 |
 | `datos` | `mascota`, `fecha`, `hora` y `motivo` que entendió del mensaje; `null` lo que no venga |
-| `respuesta_usuario` | El texto para quien escribió, de 1 a 1200 caracteres |
+| `respuesta_usuario` | El texto para quien escribió, de 1 a 1200 caracteres. No puede estar en blanco |
 
 ```json
 {
@@ -124,7 +162,7 @@ Escalar una solicitud es siempre lo mismo:
 - Cada chat de `personal_clinica` recibe un aviso por Telegram.
 - La respuesta dice que una persona de la clínica dará seguimiento.
 
-El aviso lleva el radicado, el nombre del dueño si se conoce, el motivo y el mensaje (hasta 500 caracteres):
+El aviso lleva el radicado, el nombre del dueño si se conoce, el motivo y el mensaje:
 
 ```text
 Solicitud escalada: SOL-0042
@@ -132,6 +170,18 @@ Dueño: Laura Gómez
 Motivo: Pide datos de otro dueño.
 Mensaje: ¿Me da el teléfono de Santiago Ríos?
 ```
+
+Si la solicitud quedó con una cita, el aviso la nombra después del título:
+
+```text
+Solicitud escalada: SOL-0072
+Cita agendada con este mensaje: C-0053 (2027-03-15 09:00)
+Dueño: Laura Gómez
+Motivo: El agente no pudo responder.
+Mensaje: Quiero una cita para Canela el 15 de marzo a las 9 para control
+```
+
+Cada parte tiene un largo máximo: 100 caracteres el nombre, 300 el motivo y 500 el mensaje. Lo que pase de ahí se recorta y termina en `…`. Telegram rechaza entero un mensaje de más de 4096 caracteres, y un aviso rechazado dejaría al personal sin enterarse. El motivo completo queda en la bitácora.
 
 Si no hay nadie registrado en `personal_clinica`, la solicitud se marca y se responde igual; solo falta el aviso. Si un chat del personal bloqueó al bot, los demás reciben el suyo.
 
@@ -152,8 +202,8 @@ Cada decisión, del agente o de la regla de urgencia, deja una fila en `bitacora
 | Columna | Qué guarda |
 |---|---|
 | `radicado` | La solicitud |
-| `salida` | El JSON de esquema fijo. Si la salida del modelo no se pudo usar, o decidió la regla de urgencia, lo escribe el flujo con el mismo esquema |
-| `herramientas_usadas` | Las herramientas que el agente llamó, en orden y separadas por comas |
+| `salida` | El JSON de esquema fijo. Si la salida del modelo no se pudo usar, o decidió la regla de urgencia, lo escribe el flujo con el mismo esquema. En el primer caso, si la solicitud quedó con una cita, su `intencion` es `agendar_cita` |
+| `herramientas_usadas` | Las herramientas que el agente llamó, en orden y separadas por comas. Si la solicitud quedó con una cita y `agendar_cita` no está entre ellas, se añade al final como `agendar_cita (deducida de la cita de la solicitud)` |
 | `motivo_escalamiento` | Por qué se escaló, o vacío |
 | `modelo` | El modelo que respondió, o `regla-de-urgencia` |
 
@@ -180,7 +230,7 @@ El prompt, el esquema y el modelo se editan aquí, no dentro del flujo ni en n8n
 
 ## Probar con el modelo real
 
-Las pruebas automáticas usan un modelo de mentira: comprueban qué recibe el modelo y qué hace el flujo con cada respuesta posible, pero no cómo responde Gemini. Eso se comprueba a mano con [`casos-de-prueba.json`](casos-de-prueba.json), que trae 18 mensajes con la clasificación esperada y quién decide cada uno.
+Las pruebas automáticas usan un modelo de mentira: comprueban qué recibe el modelo y qué hace el flujo con cada respuesta posible, pero no cómo responde Gemini. Eso se comprueba a mano con [`casos-de-prueba.json`](casos-de-prueba.json), que trae 21 mensajes con la clasificación esperada y quién decide cada uno.
 
 Con el flujo publicado, el túnel abierto y un chat vinculado y registrado como personal:
 
@@ -212,18 +262,20 @@ Están en [`automatizacion/pruebas/`](../automatizacion/pruebas/) y se ejecutan 
 
 | Archivo | Qué comprueba del agente |
 |---|---|
-| `05-agente.test.js` | La regla de urgencia, el validador del esquema, la revisión de dosis, cada decisión del código y los casos de prueba |
-| `06-herramientas.test.js` | Las consultas de las herramientas contra una base desechable: lo que devuelven, que no fallan y que no salen de los datos del dueño |
+| `05-agente.test.js` | La regla de urgencia, el validador del esquema, la revisión de dosis, cada decisión del código, la confirmación de la cita que agendó el agente, el largo del aviso y los casos de prueba |
+| `06-herramientas.test.js` | Las consultas de las herramientas contra una base desechable: lo que devuelven, que no fallan, que no salen de los datos del dueño y que la revisión de dosis no marca los textos reales de la base. También, lo que se deduce de la cita al guardar la decisión |
 | `02-flujo.test.js` | Que el prompt, el esquema y el modelo del flujo son los de esta carpeta, y que las herramientas reciben el dueño del flujo |
-| `07-agente-en-n8n.test.js` | El agente dentro de n8n 2.4.6 con un modelo de mentira: 18 mensajes, con sus respuestas, sus avisos, lo que quedó guardado y lo que recibió el modelo |
+| `07-agente-en-n8n.test.js` | El agente dentro de n8n 2.4.6 con un modelo de mentira: 30 mensajes, con sus respuestas, sus avisos, lo que quedó guardado y lo que recibió el modelo. Entre ellos, siete en que el agente agenda y termina de una forma distinta cada vez |
 
 ## Limitaciones conocidas
 
 - **No se ha probado con el modelo real.** Las pruebas automáticas no llaman a Gemini. Falta la [prueba a mano](#probar-con-el-modelo-real).
 - **Sin memoria.** El agente no recuerda el mensaje anterior: no puede completar una cita en dos mensajes.
-- **La regla de urgencia da falsas alarmas.** «Max ya no sangra, ¿lo puedo bañar?» y «¿Qué plantas son venenosas para los gatos?» la activan, porque traen `sangr` y `venen`. Es deliberado: se prefiere avisar de más.
-- **La regla de urgencia solo conoce cinco raíces.** «No respira» o «lo atropellaron» no la activan: dependen de que el modelo marque la urgencia.
-- **La revisión de dosis es una lista.** Reconoce cantidades con unidad (`200 mg`, `5 gotas`) y 24 nombres de medicamentos. Un medicamento que no esté en la lista, sin cantidad, pasa.
+- **La regla de urgencia da falsas alarmas.** «Max ya no sangra, ¿lo puedo bañar?», «¿Qué plantas son venenosas para los gatos?» y «¿El chocolate es tóxico para los perros?» la activan, porque traen `sangr`, `venen` y `toxic`. Es deliberado: se prefiere avisar de más.
+- **La regla de urgencia solo conoce ocho raíces.** «No respira» o «lo atropellaron» no la activan: dependen de que el modelo marque la urgencia.
+- **De una foto, un video o un archivo solo se lee el pie,** y solo para la regla de urgencia. Sin una de las raíces en el pie, la respuesta sigue siendo que el bot solo lee texto, y el agente no interviene.
+- **La revisión de dosis es una lista de formas.** Reconoce [las de la tabla](#la-revisión-de-dosis) y 25 nombres de medicamentos. Lo que no esté previsto pasa: un medicamento que no esté en la lista, sin cantidad («un antibiótico»), un número en palabras que no esté entre los previstos («veintidós gotas») o una cantidad dicha de otro modo («la mitad del comprimido»).
+- **Si falla el código que decide, la cita no se confirma.** Si fallan los nodos «Decidir la atención», «Registrar la decisión» o «Preparar la respuesta», quien escribió recibe la disculpa, sin la confirmación. La cita queda en la base y en la solicitud.
 - **El agente no cancela citas.** Clasifica la cancelación y la escala.
 - **El aviso al personal no se reintenta.** Si Telegram rechaza un aviso, se pierde; la solicitud queda escalada en la base.
 - **Los límites del nivel gratuito del modelo se ven como un fallo.** Si Gemini rechaza la petición, la solicitud se escala con la respuesta neutra.

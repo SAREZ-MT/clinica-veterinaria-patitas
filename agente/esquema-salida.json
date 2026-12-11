@@ -55,10 +55,11 @@
       }
     },
     "respuesta_usuario": {
-      "description": "El texto que se le envía a quien escribió, sin formato.",
+      "description": "El texto que se le envía a quien escribió, sin formato. No puede estar en blanco.",
       "type": "string",
       "minLength": 1,
-      "maxLength": 1200
+      "maxLength": 1200,
+      "pattern": "\\S"
     }
   }
 }

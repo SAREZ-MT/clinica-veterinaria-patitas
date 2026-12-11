@@ -303,8 +303,8 @@ El agente de Telegram ([agente/README.md](../agente/README.md)) escribe la masco
 
 | Función | Devuelve |
 |---|---|
-| `fecha_valida(p_texto text)` | La fecha, si el texto es `AAAA-MM-DD` y el día existe. Si no, vacío |
-| `hora_valida(p_texto text)` | La hora, si el texto es `HH:MM`. Si no, vacío |
+| `fecha_valida(p_texto text)` | La fecha, si el texto es exactamente `AAAA-MM-DD` y el día existe. Si no, vacío: tampoco vale una fecha real escrita de otra forma (`20270118`, `18/01/2027`, `tomorrow`) |
+| `hora_valida(p_texto text)` | La hora, si el texto es `HH:MM` o `H:MM` y esa hora existe: `09:30` y `9:30` valen igual. Si no, vacío: no vale `9.30`, `10:30:15` ni `25:00` |
 | `agendar_cita_de_solicitud(p_radicado, p_mascota, p_fecha, p_hora, p_motivo)` | Una fila con `agendada`, `mensaje`, `id_cita` y `veterinario` |
 
 `agendar_cita_de_solicitud` es la única vía por la que el agente agenda:
@@ -484,7 +484,7 @@ OK      08-hora-de-la-clinica.sql (12 comprobaciones)
 OK      09-reservas-simultaneas.sql (10 comprobaciones)
 OK      10-cancelaciones-simultaneas.sql (9 comprobaciones)
 OK      11-personal-clinica.sql (11 comprobaciones)
-OK      12-funciones-del-agente.sql (28 comprobaciones)
+OK      12-funciones-del-agente.sql (31 comprobaciones)
 OK      13-migracion.sql (8 comprobaciones)
 Resultado: 13 de 13 archivos de prueba pasaron.
 ```
@@ -518,7 +518,7 @@ Termina con código 0 si todo pasó y con 1 si algo falló. Las pruebas nunca to
 | `09-reservas-simultaneas.sql` | Dos conexiones que piden el mismo horario a la vez: la segunda espera y recibe al otro veterinario |
 | `10-cancelaciones-simultaneas.sql` | Dos conexiones que cambian la misma cita a la vez: `cancelar_cita` decide con el estado definitivo |
 | `11-personal-clinica.sql` | La tabla del personal: chat único, RLS sin políticas y la sentencia de registro de este documento |
-| `12-funciones-del-agente.sql` | `fecha_valida`, `hora_valida` y `agendar_cita_de_solicitud`: la cita válida, cada rechazo como dato, la mascota de otro dueño y el texto que intenta cambiar la consulta |
+| `12-funciones-del-agente.sql` | `fecha_valida`, `hora_valida` y `agendar_cita_de_solicitud`: el formato exacto de la fecha, la cita válida, cada rechazo como dato, la mascota de otro dueño y el texto que intenta cambiar la consulta |
 | `13-migracion.sql` | Que la migración de la fase 5 deja la misma estructura que `esquema.sql`, que se puede repetir sin perder datos y que se puede deshacer |
 
 Los archivos 01 a 08, 11 y 12 trabajan dentro de una transacción que se deshace al final, así que una prueba no afecta a la siguiente. Una prueba que espera un rechazo comprueba que la sentencia falle y que falle por el motivo esperado.

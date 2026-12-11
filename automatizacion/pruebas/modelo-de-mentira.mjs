@@ -17,11 +17,28 @@
 // Un turno del guion es:
 //   { partes: [...] }            una respuesta 200 con esas partes
 //   { estado: 503, cuerpo: {} }  un fallo de la API con ese código HTTP
+//
+// Un modelo real lee lo que devuelven sus herramientas. Para imitarlo sin
+// decidir nada, el texto de un turno puede llevar la marca [[ID_DE_LA_CITA]]:
+// se cambia por el identificador de la cita que agendar_cita le devolvió al
+// modelo en esa misma conversación.
 
 import http from "node:http";
 
 const PUERTO = 8082;
 const GENERAR = /^\/v1beta\/models\/[\w.-]+:generateContent$/;
+const MARCA_DE_LA_CITA = "[[ID_DE_LA_CITA]]";
+
+/** Las partes de un turno, con la marca cambiada por la cita que agendar_cita devolvió en esta conversación. */
+function conLaCita(partes, cuerpo) {
+  const devuelto = (cuerpo?.contents ?? [])
+    .flatMap((contenido) => contenido.parts ?? [])
+    .filter((parte) => parte.functionResponse?.name === "agendar_cita")
+    .map((parte) => JSON.stringify(parte.functionResponse.response));
+  const [cita] = /C-\d{4,}/.exec(devuelto.join(" ")) ?? [];
+  if (!cita) return partes;
+  return partes.map((parte) => (typeof parte.text === "string" ? { ...parte, text: parte.text.replaceAll(MARCA_DE_LA_CITA, cita) } : parte));
+}
 
 /** Peticiones recibidas mientras se atiende el mensaje en curso. */
 let peticiones = [];
@@ -59,7 +76,7 @@ const api = http.createServer((peticion, respuesta) => {
       return responder(respuesta, turno.estado, turno.cuerpo ?? { error: { code: turno.estado, message: "Fallo del guion de la prueba.", status: "UNAVAILABLE" } });
     }
     return responder(respuesta, 200, {
-      candidates: [{ content: { role: "model", parts: turno.partes }, finishReason: "STOP", index: 0 }],
+      candidates: [{ content: { role: "model", parts: conLaCita(turno.partes, cuerpo) }, finishReason: "STOP", index: 0 }],
       usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
     });
   });

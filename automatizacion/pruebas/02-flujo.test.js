@@ -320,7 +320,8 @@ describe("consultas a la base", () => {
       assert.match(options.queryReplacement, /^=\{\{ \[[^]*\] \}\}$/, name);
       // Lo que escribe el modelo se sustituye por un texto cualquiera: aquí solo se cuentan los parámetros.
       const valores = evaluar(options.queryReplacement, { json: comodin, salidas: comodin, delModelo: new Proxy({}, { get: () => "x" }) });
-      const usados = [...new Set([...sinComentarios(query).matchAll(/\$(\d+)/g)].map((parte) => Number(parte[1])))].sort();
+      // Se ordenan como números: con diez parámetros, el orden de texto pondría el 10 después del 1.
+      const usados = [...new Set([...sinComentarios(query).matchAll(/\$(\d+)/g)].map((parte) => Number(parte[1])))].sort((uno, otro) => uno - otro);
       assert.deepEqual(usados, valores.map((_, indice) => indice + 1), `«${name}» usa todos sus parámetros y ninguno más`);
 
       // n8n sustituye los parámetros en todo el texto: uno dentro de un
@@ -331,7 +332,9 @@ describe("consultas a la base", () => {
   });
 
   test("la cita se agenda solo con agendar_cita y por el canal telegram; el flujo no escribe en citas", () => {
-    const conAgendar = consultas.filter(({ parameters }) => /agendar_cita/.test(sinComentarios(parameters.query)));
+    // Se buscan las llamadas a la función. «Registrar la decisión» también escribe
+    // agendar_cita, pero como texto: es el valor de la intención de la solicitud.
+    const conAgendar = consultas.filter(({ parameters }) => /\bagendar_cita\(/.test(sinComentarios(parameters.query)));
     assert.deepEqual(conAgendar.map((candidato) => candidato.name), ["Agendar la cita"]);
     assert.ok(
       conAgendar[0].parameters.query.includes("select * from agendar_cita($1, $2::date, $3::time, $4, 'telegram')"),
@@ -343,12 +346,14 @@ describe("consultas a la base", () => {
   });
 
   test("el flujo no repite reglas de la clínica: ni domingos, ni horario, ni fechas pasadas", () => {
-    // Dos nodos de la fase 5 leen de la base, sin decidir nada con ello: uno, la
-    // fecha de la clínica y el nombre de cada día para el modelo; el otro, los
-    // horarios libres que calcula la función disponibilidad.
+    // Tres nodos de la fase 5 leen de la base, sin decidir nada con ello: uno, la
+    // fecha de la clínica y el nombre de cada día para el modelo; otro, los
+    // horarios libres que calcula la función disponibilidad; el tercero, el
+    // nombre del veterinario que la base ya le asignó a la cita, para confirmarla.
     const soloLeen = {
       "Consultar el contexto": /\bhoy\(\)|extract\(isodow from hoy\(\)( \+ n)?\)/g,
       "consultar_disponibilidad": /from disponibilidad\(p\.fecha\)/g,
+      "Registrar la decisión": /join veterinarios v on v\.id = c\.veterinario_id/g,
     };
     const logica = flujo.nodes
       .map(({ name, parameters }) => `${parameters.jsCode ?? ""}\n${sinComentarios(parameters.query ?? "")}`.replace(soloLeen[name] ?? /$^/, ""))
@@ -472,6 +477,15 @@ describe("código incrustado", () => {
     assert.deepEqual(await ejecutarCodigo(flujo, "Preparar los avisos", { entrada: fila, salidas: conDecision }), avisosParaElPersonal(decision, fila));
     assert.equal(avisosParaElPersonal(decision, fila).length, 2);
 
+    // Si la solicitud quedó con una cita, la fila la trae: la respuesta lleva su confirmación y el aviso la nombra.
+    const conCita = { ...fila, id_cita: "C-0040", cita: { id_cita: "C-0040", mascota: "Rocky", id_mascota: "M-003", fecha: "2027-01-18", hora: "10:00", veterinario: "Dra. Lucía Benítez" } };
+    const [respuesta] = await ejecutarCodigo(flujo, "Preparar la respuesta", { entrada: conCita, salidas: conDecision });
+    assert.deepEqual(respuesta, respuestaDeLaDecision(decision, conCita));
+    assert.ok(respuesta.respuesta.endsWith("\n\nSu cita quedó agendada.\n\nNúmero de radicado: SOL-0042\nCita: C-0040\nMascota: Rocky (M-003)\nFecha: 2027-01-18\nHora: 10:00\nVeterinario: Dra. Lucía Benítez"));
+    const avisos = await ejecutarCodigo(flujo, "Preparar los avisos", { entrada: conCita, salidas: conDecision });
+    assert.deepEqual(avisos, avisosParaElPersonal(decision, conCita));
+    assert.match(avisos[0].respuesta, /^Solicitud escalada: SOL-0042\nCita agendada con este mensaje: C-0040 \(2027-01-18 10:00\)\nDueño: Paula Vélez\n/);
+
     // La urgencia llega a «Decidir la atención» sin pasar por el agente.
     const urgencia = interpretarMensaje(actualizacion(700000001, "Mi perro se comió un veneno para ratas"));
     assert.deepEqual(
@@ -586,7 +600,7 @@ describe("el agente", () => {
       agente: {},
     });
     assert.deepEqual(evaluar(queryReplacement, { json: decision }), [
-      "SOL-0042", "urgencia", "alta", true, true, JSON.stringify(decision.salida), null, decision.motivo_escalamiento, decision.modelo,
+      "SOL-0042", "urgencia", "alta", true, true, JSON.stringify(decision.salida), null, decision.motivo_escalamiento, decision.modelo, true,
     ]);
     assert.equal(nodo(flujo, "Consultar el contexto").parameters.options.queryReplacement, "={{ [$('Identificar al dueño').first().json.dueno_id] }}");
   });

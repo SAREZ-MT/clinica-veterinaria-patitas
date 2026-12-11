@@ -4,6 +4,11 @@
 //
 // El modelo propone; este código decide. Escalar, el umbral de confianza, la
 // revisión de dosis y la validez de la salida se resuelven aquí.
+//
+// Lo que este nodo no sabe es si la solicitud quedó con una cita: el agente
+// pudo agendarla y fallar después, y entonces lo que entrega no trae las
+// herramientas que llamó. Eso lo lee de la base «Registrar la decisión», y con
+// su respuesta «Preparar la respuesta» y «Preparar los avisos» añaden la cita.
 
 import CONFIGURACION from "../../agente/configuracion.json" with { type: "json" };
 import { lineaDeRadicado, mensajeParaTelegram } from "./comun.js";
@@ -23,9 +28,12 @@ const SIN_DIAGNOSTICO =
   `Por este medio no podemos dar diagnósticos ni indicar medicamentos o dosis: un veterinario debe revisar a su mascota. ${SEGUIMIENTO}`;
 
 // Los datos de prueba no traen un teléfono de la clínica, y por eso el mensaje no nombra ninguno.
-const RESPUESTA_DE_URGENCIA =
-  "Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.\n\n" +
-  "No se agendó ninguna cita con este mensaje. Su solicitud quedó marcada como urgente para el personal de la clínica.";
+const URGENCIA = "Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.";
+const MARCADA_COMO_URGENTE = "Su solicitud quedó marcada como urgente para el personal de la clínica.";
+const RESPUESTA_DE_URGENCIA = `${URGENCIA}\n\nNo se agendó ninguna cita con este mensaje. ${MARCADA_COMO_URGENTE}`;
+
+/** La respuesta de urgencia cuando el agente alcanzó a agendar una cita: no puede decir que no se agendó ninguna. */
+const URGENCIA_CON_CITA = `${URGENCIA}\n\n${MARCADA_COMO_URGENTE}`;
 
 const MOTIVO = {
   fallo: "El agente no pudo responder.",
@@ -39,8 +47,19 @@ const MOTIVO = {
 
 const SIN_DATOS = { mascota: null, fecha: null, hora: null, motivo: null };
 
-/** Letras del mensaje del dueño que caben en el aviso al personal. */
-const LARGO_DEL_MENSAJE_EN_EL_AVISO = 500;
+/**
+ * Lo más largo que puede ser cada parte del aviso al personal. Telegram no
+ * acepta un mensaje de más de 4096 caracteres y lo rechaza entero: sin estos
+ * límites, un motivo o un mensaje muy largos dejarían al personal sin aviso.
+ * Con ellos el aviso no llega a 1100 caracteres, contando la línea de la cita.
+ */
+const LARGO_EN_EL_AVISO = { dueno: 100, motivo: 300, mensaje: 500 };
+
+/** El texto, o sus primeras letras con una marca al final si pasa del máximo. */
+function recortar(texto, maximo) {
+  const letras = Array.from(String(texto));
+  return letras.length > maximo ? `${letras.slice(0, maximo).join("")}…` : String(texto);
+}
 
 /** La salida con esquema fijo que el flujo escribe cuando no puede usar la del agente. */
 function salidaDelFlujo(motivo, respuesta, cambios = {}) {
@@ -87,8 +106,10 @@ function juicioDeLaRegla(texto) {
   return {
     salida: salidaDelFlujo(motivo, RESPUESTA_DE_URGENCIA, { intencion: "urgencia", prioridad: "alta", es_urgencia: true, confianza: 1 }),
     cuerpo: RESPUESTA_DE_URGENCIA,
+    antesDeLaCita: URGENCIA_CON_CITA,
     motivo,
     urgente: true,
+    clasificada: true,
     herramientas: [],
     modelo: MODELO_DE_LA_REGLA,
   };
@@ -98,7 +119,8 @@ function juicioDeLaRegla(texto) {
 function juicioDelAgente(agente) {
   const pasos = pasosDe(agente);
   const comun = { urgente: false, herramientas: pasos.map((paso) => paso.herramienta).filter(Boolean), modelo: CONFIGURACION.modelo };
-  const sinMostrar = (motivo) => ({ ...comun, salida: salidaDelFlujo(motivo, RESPUESTA_NEUTRA), cuerpo: RESPUESTA_NEUTRA, motivo });
+  // Sin una salida válida no hay clasificación del modelo: la intención que se anota la pone el flujo.
+  const sinMostrar = (motivo) => ({ ...comun, clasificada: false, salida: salidaDelFlujo(motivo, RESPUESTA_NEUTRA), cuerpo: RESPUESTA_NEUTRA, motivo });
 
   // El nodo del agente falló: el modelo no respondió, se agotaron las vueltas o hubo un error.
   if (!agente || agente.error !== undefined || typeof agente.output !== "string") {
@@ -108,7 +130,7 @@ function juicioDelAgente(agente) {
   if (!salida) return sinMostrar(MOTIVO.esquema);
 
   // Desde aquí la salida cumple el esquema y es la que queda en la bitácora.
-  const conSalida = { ...comun, salida };
+  const conSalida = { ...comun, clasificada: true, salida };
   const respuesta = salida.respuesta_usuario.trim();
   if (pasos.some(fallo)) {
     return { ...conSalida, cuerpo: RESPUESTA_NEUTRA, motivo: MOTIVO.herramienta };
@@ -117,7 +139,7 @@ function juicioDelAgente(agente) {
     return { ...conSalida, cuerpo: SIN_DIAGNOSTICO, motivo: MOTIVO.dosis };
   }
   if (salida.es_urgencia || salida.intencion === "urgencia") {
-    return { ...conSalida, cuerpo: RESPUESTA_DE_URGENCIA, motivo: MOTIVO.urgencia, urgente: true };
+    return { ...conSalida, cuerpo: RESPUESTA_DE_URGENCIA, antesDeLaCita: URGENCIA_CON_CITA, motivo: MOTIVO.urgencia, urgente: true };
   }
   if (salida.confianza < CONFIGURACION.umbral_de_confianza) {
     return { ...conSalida, cuerpo: RESPUESTA_NEUTRA, motivo: `Confianza baja: ${salida.confianza}.` };
@@ -134,15 +156,18 @@ function juicioDelAgente(agente) {
   return { ...conSalida, cuerpo: respuesta, motivo: null };
 }
 
-/** El aviso para el personal: el radicado, el nombre del dueño si se conoce, el motivo y el mensaje. */
+/**
+ * El aviso para el personal: el radicado, el nombre del dueño si se conoce, el
+ * motivo y el mensaje, cada uno recortado a su largo máximo. La primera línea
+ * es el título y no tiene saltos de línea: «Preparar los avisos» pone después
+ * de ella la cita de la solicitud, si quedó con una.
+ */
 function avisoAlPersonal({ urgente, motivo }, mensaje, dueno, radicado) {
-  const letras = Array.from(mensaje.texto);
-  const texto = letras.length > LARGO_DEL_MENSAJE_EN_EL_AVISO ? `${letras.slice(0, LARGO_DEL_MENSAJE_EN_EL_AVISO).join("")}…` : mensaje.texto;
   return [
     `${urgente ? "Posible urgencia" : "Solicitud escalada"}: ${radicado}`,
-    `Dueño: ${dueno?.dueno_id ? dueno.nombre : "sin identificar (chat sin vincular)"}`,
-    `Motivo: ${motivo}`,
-    `Mensaje: ${texto}`,
+    `Dueño: ${dueno?.dueno_id ? recortar(dueno.nombre, LARGO_EN_EL_AVISO.dueno) : "sin identificar (chat sin vincular)"}`,
+    `Motivo: ${recortar(motivo, LARGO_EN_EL_AVISO.motivo)}`,
+    `Mensaje: ${recortar(mensaje.texto, LARGO_EN_EL_AVISO.mensaje)}`,
   ].join("\n");
 }
 
@@ -156,6 +181,10 @@ function avisoAlPersonal({ urgente, motivo }, mensaje, dueno, radicado) {
  *   para el personal (vacío si no se escala) y lo que se guarda: `intencion`,
  *   `prioridad`, `es_urgencia`, `escalada`, la `salida` con esquema fijo, las
  *   `herramientas_usadas`, el `motivo_escalamiento` y el `modelo`.
+ *   La `respuesta` y el `aviso` son los de una solicitud sin cita. Para la que
+ *   quedó con una, `antes_de_la_cita` es el texto, sin escapar, al que
+ *   «Preparar la respuesta» le añade la confirmación. `clasificada` dice si la
+ *   `intencion` sale de una clasificación válida, del modelo o de la regla.
  */
 export function decidirAtencion({ mensaje, dueno, radicado, agente }) {
   const juicio = mensaje.tipo === "urgencia" ? juicioDeLaRegla(mensaje.texto) : juicioDelAgente(agente);
@@ -165,6 +194,7 @@ export function decidirAtencion({ mensaje, dueno, radicado, agente }) {
     radicado,
     chat_id,
     respuesta,
+    antes_de_la_cita: juicio.antesDeLaCita ?? juicio.cuerpo,
     aviso: escalada ? mensajeParaTelegram(null, avisoAlPersonal(juicio, mensaje, dueno, radicado)).respuesta : null,
     intencion: juicio.urgente ? "urgencia" : juicio.salida.intencion,
     prioridad: juicio.urgente ? "alta" : juicio.salida.prioridad,
@@ -174,6 +204,7 @@ export function decidirAtencion({ mensaje, dueno, radicado, agente }) {
     herramientas_usadas: juicio.herramientas.length > 0 ? juicio.herramientas.join(", ") : null,
     motivo_escalamiento: juicio.motivo,
     modelo: juicio.modelo,
+    clasificada: juicio.clasificada,
   };
 }
 

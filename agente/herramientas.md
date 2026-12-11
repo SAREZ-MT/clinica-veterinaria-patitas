@@ -13,7 +13,7 @@ El agente tiene cinco herramientas. Cada una es un nodo **Postgres Tool** del fl
 ## Tres reglas que cumplen todas
 
 1. **El dueño lo fija el flujo, no el modelo.** El dueño y el radicado salen de los nodos «Identificar al dueño» y «Registrar la solicitud». El modelo no tiene un dato con el que elegir otro dueño u otra solicitud, y si lo escribe de todos modos, la herramienta no lo lee.
-2. **Nunca fallan por lo que escriba el modelo.** Una fecha que no existe, una mascota ajena o un dato vacío devuelven una fila con un `mensaje` que el modelo puede leer y explicar. Un error solo ocurre si falla la base, y en ese caso el flujo escala la solicitud.
+2. **No fallan por lo que escriba el modelo, con una excepción.** Una fecha que no existe, una mascota ajena o un dato vacío devuelven una fila con un `mensaje` que el modelo puede leer y explicar. La excepción es un dato que traiga el carácter nulo (`\u0000`): PostgreSQL no lo admite en un texto y la herramienta falla, sin cambiar nada en la base. Ese fallo, igual que uno de la base, lo recibe el flujo como dato: la solicitud se escala y quien escribió recibe la respuesta neutra.
 3. **No devuelven el documento, el teléfono ni la dirección de nadie.** Las consultas no leen esas columnas.
 
 ## `consultar_disponibilidad`
@@ -64,6 +64,8 @@ Cuando no agenda, `agendada` es `false`, `id_cita` y `veterinario` quedan vacío
 | El mismo mensaje ya agendó una cita | `Esta solicitud ya tiene agendada la cita C-0041. No se agenda otra con el mismo mensaje.` |
 
 La mascota se busca solo entre las del dueño de la solicitud: con el nombre o el identificador de la mascota de otra persona, la respuesta es la primera fila de la tabla y nombra únicamente las mascotas propias.
+
+La confirmación que recibe quien escribió no depende de lo que el modelo haga con esta fila. Al terminar, el flujo lee la cita de la solicitud en la base y la añade a la respuesta, aunque el modelo falle después de agendar ([README.md](README.md#la-cita-se-confirma-siempre)).
 
 ## `consultar_preguntas_frecuentes`
 
@@ -124,7 +126,7 @@ Devuelve una fila:
 { "resultado": "La solicitud quedó escalada: una persona de la clínica le dará seguimiento.", "motivo": "Pide datos de otro dueño." }
 ```
 
-La herramienta marca la solicitud; el aviso por Telegram lo envía el flujo después, cuando la decisión ya quedó en la bitácora ([README.md](README.md#cuándo-se-escala)). Así el personal recibe un solo aviso por solicitud, con el mismo formato, también cuando quien escala es el código y no el modelo.
+La herramienta marca la solicitud; el aviso por Telegram lo envía el flujo después, cuando la decisión ya quedó en la bitácora ([README.md](README.md#cuándo-se-escala)). Así el personal recibe un solo aviso por solicitud, con el mismo formato, también cuando quien escala es el código y no el modelo. En el aviso, el motivo se recorta a 300 caracteres.
 
 ## Lo que se comprobó en n8n 2.4.6
 
@@ -134,7 +136,7 @@ La herramienta marca la solicitud; el aviso por Telegram lo envía el flujo desp
 | Datos del flujo dentro de una herramienta | En el agente 3.1, `$json` mezcla lo que recibió el agente con lo que escribe el modelo: el modelo podría sobrescribir `$json.dueno_id` | Los parámetros leen el dueño y el radicado de otros nodos, con `$('Nodo').first().json`, nunca de `$json` |
 | Un dato que no es texto | Llega como objeto o número | Cada dato pasa por `String(... ?? '')` y la consulta lo trata como texto |
 | Parámetros de la consulta | El nodo de Postgres los sustituye en el texto antes de enviarlo a la base, con comillas y escapes; no viajan aparte | Las consultas no ponen `$1` entre comillas ni en comentarios, y una prueba lo vigila. Las pruebas incluyen textos que intentan cerrar la comilla |
-| Una herramienta que falla | Sin más ajustes, el fallo detiene la ejecución y nadie recibe respuesta | Las consultas no fallan por lo que escriba el modelo; los nodos siguen con el fallo como dato y el código escala la solicitud sin mostrar la respuesta del modelo |
+| Una herramienta que falla | Sin más ajustes, el fallo detiene la ejecución y nadie recibe respuesta | Las consultas no fallan por lo que escriba el modelo, salvo por el carácter nulo; los nodos siguen con el fallo como dato y el código escala la solicitud sin mostrar la respuesta del modelo |
 
 ## Cambiar una herramienta
 

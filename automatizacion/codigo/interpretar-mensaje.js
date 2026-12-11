@@ -84,7 +84,8 @@ function interpretarCita([mascota, fecha, hora, ...palabras]) {
  *   - `atender`: es texto; trae `chat_id`, `tipo` (`urgencia`, `documento`,
  *     `ayuda`, `cita` u `otro`), el `texto` y la `intencion` con que se registra
  *     la solicitud, el `documento` si lo es, solo con sus dígitos, y la `cita`
- *     pedida o sus `problemas`.
+ *     pedida o sus `problemas`. También se atiende, como `urgencia`, la foto o
+ *     el archivo cuyo pie nombra una urgencia: su `texto` es el pie.
  */
 export function interpretarMensaje(actualizacion) {
   const mensaje = actualizacion?.message;
@@ -93,12 +94,20 @@ export function interpretarMensaje(actualizacion) {
     return { ruta: "descartar" };
   }
 
+  const atender = (contenido) => ({ ruta: "atender", chat_id: chatId, tipo: "otro", texto: contenido, intencion: null, documento: null, cita: null, problemas: [] });
   const texto = typeof mensaje.text === "string" ? mensaje.text.trim() : "";
   if (texto === "") {
+    // Una foto, un video o un archivo no traen texto, pero pueden traer un pie.
+    // Solo se lee para la regla de urgencia: «mire cómo sangra» bajo una foto
+    // no puede recibir un «solo leo texto». Sin urgencia, todo sigue igual.
+    const pie = typeof mensaje.caption === "string" ? mensaje.caption.trim() : "";
+    if (raizDeUrgencia(pie)) {
+      return { ...atender(pie), tipo: "urgencia", intencion: "urgencia" };
+    }
     return { ruta: "responder", ...mensajeParaTelegram(chatId, SOLO_TEXTO) };
   }
 
-  const otro = { ruta: "atender", chat_id: chatId, tipo: "otro", texto, intencion: null, documento: null, cita: null, problemas: [] };
+  const otro = atender(texto);
   // La urgencia se revisa antes que todo lo demás: también en un /cita o en
   // el mensaje de un chat que aún no está vinculado.
   if (raizDeUrgencia(texto)) {

@@ -5,11 +5,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
+import { textoDeLaConfirmacion } from "../codigo/confirmacion.js";
+import { confirmarCita } from "../codigo/confirmar-cita.js";
 import { MODELO_DE_LA_REGLA, decidirAtencion } from "../codigo/decidir-atencion.js";
 import { nombraMedicamentoODosis } from "../codigo/dosis.js";
 import { interpretarMensaje } from "../codigo/interpretar-mensaje.js";
 import { avisosParaElPersonal } from "../codigo/preparar-avisos.js";
 import { prepararConsulta } from "../codigo/preparar-consulta.js";
+import { respuestaDeLaDecision } from "../codigo/preparar-respuesta.js";
 import { redactarRespuesta } from "../codigo/redactar-respuesta.js";
 import { RAICES_DE_URGENCIA, raizDeUrgencia } from "../codigo/urgencia.js";
 import { leerSalida } from "../codigo/validar-salida.js";
@@ -29,7 +32,21 @@ const SIN_DIAGNOSTICO =
 const RESPUESTA_DE_URGENCIA =
   "Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.\n\n" +
   "No se agendó ninguna cita con este mensaje. Su solicitud quedó marcada como urgente para el personal de la clínica.";
+// La respuesta de urgencia cuando la solicitud quedó con una cita: no puede decir que no se agendó ninguna.
+const URGENCIA_CON_CITA =
+  "Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.\n\n" +
+  "Su solicitud quedó marcada como urgente para el personal de la clínica.";
 const FRASE_DE_ACEPTACION = "Mi perro se comió un veneno para ratas";
+const SOLO_TEXTO = "Por ahora solo puedo leer mensajes de texto. Escriba su solicitud o envíe /ayuda para ver cómo pedir una cita.";
+
+/** Lo máximo que Telegram acepta en un mensaje, contado como lo cuenta: cada entidad HTML es un carácter. */
+const LIMITE_DE_TELEGRAM = 4096;
+const largoEnTelegram = (texto) => texto.replace(/&(?:lt|gt|amp|quot);/g, "x").length;
+
+// La cita de una solicitud, como la devuelve «Registrar la decisión», y su confirmación.
+const CITA = { id_cita: "C-0031", mascota: "Rocky", id_mascota: "M-003", fecha: "2027-01-18", hora: "10:00", veterinario: "Dra. Lucía Benítez" };
+const CONFIRMACION =
+  `Su cita quedó agendada.\n\nNúmero de radicado: ${RADICADO}\nCita: C-0031\nMascota: Rocky (M-003)\nFecha: 2027-01-18\nHora: 10:00\nVeterinario: Dra. Lucía Benítez`;
 
 const PAULA = { dueno_id: "3", nombre: "Paula Vélez", recien_vinculado: false, mascotas: [{ id_mascota: "M-003", nombre: "Rocky" }] };
 const SIN_DUENO = { dueno_id: null, nombre: null, recien_vinculado: null, mascotas: [] };
@@ -63,8 +80,8 @@ const decidir = (agente, texto = "¿A qué hora abren los sábados?", dueno = PA
   decidirAtencion({ mensaje: interpretar(texto), dueno, radicado: RADICADO, agente });
 
 describe("la regla de urgencia", () => {
-  test("las raíces son las cinco del diseño", () => {
-    assert.deepEqual(RAICES_DE_URGENCIA, ["convuls", "venen", "intoxic", "sangr", "hemorrag"]);
+  test("las raíces son las cinco del diseño y tres para las faltas de ortografía más comunes", () => {
+    assert.deepEqual(RAICES_DE_URGENCIA, ["convuls", "venen", "intoxic", "sangr", "hemorrag", "convulc", "emorrag", "toxic"]);
   });
 
   test(`«${FRASE_DE_ACEPTACION}» es una urgencia`, () => {
@@ -86,6 +103,20 @@ describe("la regla de urgencia", () => {
     }
   });
 
+  test("«convulción», «emorragia» y «tóxico» también son una urgencia", () => {
+    const textos = {
+      convulc: ["Mi gata está convulcionando", "TUVO UNA CONVULCIÓN"],
+      emorrag: ["Tiene una emorragia", "EMORRÁGIA nasal"],
+      toxic: ["Se comió algo tóxico", "mordió una planta TOXICA"],
+    };
+    for (const [raiz, ejemplos] of Object.entries(textos)) {
+      for (const texto of ejemplos) {
+        assert.equal(raizDeUrgencia(texto), raiz, texto);
+        assert.equal(interpretar(texto).tipo, "urgencia", texto);
+      }
+    }
+  });
+
   test("un mensaje sin esas raíces no es una urgencia", () => {
     for (const texto of ["¿A qué hora abren los sábados?", "Quiero una cita para Rocky", "/cita Rocky 2027-01-18 10:00 Control general", ""]) {
       assert.equal(raizDeUrgencia(texto), null, texto);
@@ -103,11 +134,37 @@ describe("la regla de urgencia", () => {
     }
   });
 
-  test("lo que no es un mensaje de texto de un chat privado se atiende como antes, aunque nombre una urgencia", () => {
+  test("un chat que no es privado se descarta como antes, aunque nombre una urgencia", () => {
     assert.deepEqual(interpretarMensaje(actualizacion(CHAT, FRASE_DE_ACEPTACION, "group")), { ruta: "descartar" });
-    const foto = interpretarMensaje(actualizacion(CHAT, { photo: [{ file_id: "x" }], caption: FRASE_DE_ACEPTACION }));
-    assert.equal(foto.ruta, "responder");
-    assert.match(foto.respuesta, /^Por ahora solo puedo leer mensajes de texto\./);
+    assert.deepEqual(interpretarMensaje(actualizacion(CHAT, { photo: [{ file_id: "x" }], caption: FRASE_DE_ACEPTACION }, "group")), { ruta: "descartar" });
+  });
+
+  test("una foto o un video cuyo pie nombra una urgencia se atiende como urgencia, y el texto que queda es el pie", () => {
+    const pies = [FRASE_DE_ACEPTACION, "  Mi perro está convulcionando \n", "MIRE CÓMO SANGRA"];
+    for (const pie of pies) {
+      for (const contenido of [{ photo: [{ file_id: "x" }] }, { video: { file_id: "x" } }, { document: { file_id: "x" } }]) {
+        assert.deepEqual(
+          interpretarMensaje(actualizacion(CHAT, { ...contenido, caption: pie })),
+          { ruta: "atender", chat_id: CHAT, tipo: "urgencia", texto: pie.trim(), intencion: "urgencia", documento: null, cita: null, problemas: [] },
+          pie,
+        );
+      }
+    }
+  });
+
+  test("un mensaje sin texto y sin urgencia en el pie recibe lo mismo que antes: solo se lee texto", () => {
+    const sinUrgencia = [
+      { photo: [{ file_id: "x" }], caption: "Foto de Rocky en el parque" },
+      { photo: [{ file_id: "x" }], caption: "/cita Rocky 2027-01-18 10:00 Control general" },
+      { photo: [{ file_id: "x" }], caption: "   " },
+      { photo: [{ file_id: "x" }], caption: 7 },
+      { photo: [{ file_id: "x" }] },
+      { sticker: { file_id: "x" } },
+      { voice: { file_id: "x" } },
+    ];
+    for (const contenido of sinUrgencia) {
+      assert.deepEqual(interpretarMensaje(actualizacion(CHAT, contenido)), { ruta: "responder", chat_id: CHAT, respuesta: SOLO_TEXTO }, JSON.stringify(contenido));
+    }
   });
 
   test("la urgencia no la redacta el nodo de las respuestas fijas, y el texto libre de un dueño tampoco", () => {
@@ -124,6 +181,7 @@ describe("la decisión de una urgencia", () => {
       radicado: RADICADO,
       chat_id: CHAT,
       respuesta: RESPUESTA_DE_URGENCIA + PIE,
+      antes_de_la_cita: URGENCIA_CON_CITA,
       aviso:
         `Posible urgencia: ${RADICADO}\nDueño: Paula Vélez\nMotivo: Regla de urgencia: el mensaje contiene «venen».\n` +
         `Mensaje: ${FRASE_DE_ACEPTACION}`,
@@ -144,6 +202,7 @@ describe("la decisión de una urgencia", () => {
       herramientas_usadas: null,
       motivo_escalamiento: "Regla de urgencia: el mensaje contiene «venen».",
       modelo: MODELO_DE_LA_REGLA,
+      clasificada: true,
     });
     assert.deepEqual(leerSalida(JSON.stringify(decision.salida)).errores, [], "la salida de la regla cumple el esquema fijo");
   });
@@ -220,6 +279,31 @@ describe("la salida con esquema fijo", () => {
   });
 });
 
+describe("una respuesta en blanco", () => {
+  const EN_BLANCO = [" ", "   ", "\n", " \n\t ", "\u00a0\u2003"];
+
+  test("no cumple el esquema: se nombra el campo", () => {
+    for (const respuesta of EN_BLANCO) {
+      const { salida, errores } = leerSalida(JSON.stringify(salidaValida({ respuesta_usuario: respuesta })));
+      assert.equal(salida, null, JSON.stringify(respuesta));
+      assert.match(errores.join("\n"), /respuesta_usuario/, JSON.stringify(respuesta));
+    }
+    // Una respuesta con espacios alrededor sí cumple.
+    assert.deepEqual(leerSalida(JSON.stringify(salidaValida({ respuesta_usuario: "  Con gusto.\n" }))).errores, []);
+  });
+
+  test("quien escribió recibe la respuesta neutra y la solicitud se escala: nunca solo el número de radicado", () => {
+    for (const respuesta of EN_BLANCO) {
+      const decision = decidir(delAgente(salidaValida({ respuesta_usuario: respuesta })));
+      assert.equal(decision.respuesta, RESPUESTA_NEUTRA + PIE, JSON.stringify(respuesta));
+      assert.equal(decision.escalada, true);
+      assert.equal(decision.motivo_escalamiento, "La salida del agente no cumple el esquema fijo.");
+      assert.equal(decision.clasificada, false);
+      assert.deepEqual(leerSalida(JSON.stringify(decision.salida)).errores, []);
+    }
+  });
+});
+
 describe("la revisión de medicamentos y dosis", () => {
   test("una respuesta que nombra una dosis o un medicamento se detecta", () => {
     const textos = [
@@ -234,6 +318,60 @@ describe("la revisión de medicamentos y dosis", () => {
     ];
     for (const texto of textos) {
       assert.equal(nombraMedicamentoODosis(texto), true, texto);
+    }
+  });
+
+  test("las seis frases que la verificación encontró sin detectar", () => {
+    const textos = [
+      "Dele 1/4 de tableta al día.",
+      "Dele cinco gotas cada ocho horas.",
+      "Inyecte 5 unidades de insulina.",
+      "Dele 2 cm3 del jarabe.",
+      "Aplique 10 gotitas en cada oído.",
+      "Dele diez miligramos por kilo cada doce horas.",
+    ];
+    for (const texto of textos) {
+      assert.equal(nombraMedicamentoODosis(texto), true, texto);
+    }
+  });
+
+  test("cada forma de escribir una dosis se detecta, no solo los dígitos con su unidad", () => {
+    const clases = {
+      fracciones: ["Con 1/2 pastilla basta.", "Dele 3 / 4 de comprimido.", "Dele ½ tableta.", "Un cuarto de pastilla es suficiente.", "La mitad de una tableta.", "Tres cuartos de la cápsula."],
+      "números con letras": ["Dele dos pastillas.", "Con tres gotas basta.", "Aplique doce gotas.", "Una cápsula con la comida.", "Quince gotas en el agua."],
+      diminutivos: ["Dele 2 pastillitas.", "Una tabletita partida.", "Tres gotitas en el ojo.", "Media cucharadita.", "Una capsulita."],
+      "unidades con letras": ["Dele diez miligramos.", "Cinco mililitros del producto.", "Veinte microgramos.", "Dos gramos en la comida.", "Dele 3 centímetros cúbicos."],
+      "centímetros cúbicos": ["Dele 2 cm3.", "Con 0,5 cm³ basta.", "Aplique 1 c.c. del producto.", "Dele dos cc."],
+      "unidades de insulina": ["Aplique 4 unidades.", "Inyecte 3 UI.", "Póngale 2 U.I. en la mañana.", "La insulina va después de comer."],
+      "cada cuántas horas": ["Repita cada 8 horas.", "Désela cada ocho horas.", "Cada 12 h.", "Cada 6-8 horas.", "Cada 8 a 12 hrs.", "Cada seis u ocho horas."],
+      "veces al día": ["Désela dos veces al día.", "Aplíquela 3 veces al día.", "Una vez al día basta.", "Tres veces por día."],
+      "por peso": ["Va 0,2 por kilo de peso.", "Calcule una por kg.", "Es medio por kilogramo."],
+    };
+    for (const [clase, textos] of Object.entries(clases)) {
+      for (const texto of textos) {
+        assert.equal(nombraMedicamentoODosis(texto), true, `${clase}: ${texto}`);
+      }
+    }
+  });
+
+  test("el plan de vacunación del caso, las fechas, las horas y los precios no son una dosis", () => {
+    const textos = [
+      "El plan es de 3 dosis de la vacuna múltiple cada 21 días.",
+      "Después va un refuerzo anual.",
+      "Tres dosis cada veintiún días y luego un refuerzo anual.",
+      "A Rocky le falta una dosis de la vacuna múltiple.",
+      "Vacuna múltiple: $75.000 por dosis. Rabia: $45.000. Triple felina: $70.000.",
+      "Debe llegar en ayunas: sin comida desde 8 horas antes y sin agua desde 2 horas antes. Tráigala 15 minutos antes de la hora asignada.",
+      "Cada cita dura 30 minutos. La primera empieza a las 8:00 y la última a las 17:30.",
+      "Atendemos de lunes a sábado, de 8:00 a 18:00.",
+      "Desde $220.000 en gatos y desde $320.000 en perros.",
+      "Rocky está al día con sus vacunas.",
+      "Tiene una cita el 2027-01-18 a las 10:00 y otra el 2027-02-08 a las 9:30.",
+      "Max tiene 3 años y pesa 12 kg.",
+      CONFIRMACION,
+    ];
+    for (const texto of textos) {
+      assert.equal(nombraMedicamentoODosis(texto), false, texto);
     }
   });
 
@@ -261,6 +399,7 @@ describe("la decisión con la salida del agente", () => {
       radicado: RADICADO,
       chat_id: CHAT,
       respuesta: salida.respuesta_usuario + PIE,
+      antes_de_la_cita: salida.respuesta_usuario,
       aviso: null,
       intencion: "pregunta_frecuente",
       prioridad: "baja",
@@ -270,6 +409,7 @@ describe("la decisión con la salida del agente", () => {
       herramientas_usadas: "consultar_preguntas_frecuentes",
       motivo_escalamiento: null,
       modelo: CONFIGURACION.modelo,
+      clasificada: true,
     });
   });
 
@@ -409,6 +549,31 @@ describe("la decisión con la salida del agente", () => {
     assert.match(decision.aviso, new RegExp(`\nMensaje: ${"a".repeat(500)}…$`));
   });
 
+  test("el aviso recorta un motivo muy largo con una marca, venga del JSON del agente o de escalar_a_persona", () => {
+    const largo = "m".repeat(150_000);
+    const delJson = decidir(delAgente(salidaValida({ escalar: true, motivo_escalamiento: "j".repeat(300) })));
+    assert.match(delJson.aviso, new RegExp(`\nMotivo: ${"j".repeat(300)}\nMensaje: `), "un motivo de 300 caracteres, el máximo del esquema, va entero");
+    const deLaHerramienta = decidir(delAgente(salidaValida({ escalar: true }), [paso("escalar_a_persona", { motivo: largo }, [{ resultado: "ok" }])]));
+    assert.match(deLaHerramienta.aviso, new RegExp(`\nMotivo: ${"m".repeat(300)}…\nMensaje: `));
+    assert.ok(deLaHerramienta.aviso.length < 1000, `el aviso tiene ${deLaHerramienta.aviso.length} caracteres`);
+  });
+
+  test("el aviso cabe siempre en un mensaje de Telegram, también con la línea de la cita", () => {
+    const pasos = [paso("escalar_a_persona", { motivo: "<&>".repeat(50_000) }, [{ resultado: "ok" }])];
+    const dueno = { ...PAULA, nombre: "Ñ".repeat(5000) };
+    const decisiones = [
+      decidir(delAgente(salidaValida({ escalar: true }), pasos), "<&>".repeat(1300), dueno),
+      decidirAtencion({ mensaje: interpretar(`veneno ${"&".repeat(4000)}`), dueno, radicado: RADICADO, agente: {} }),
+    ];
+    for (const decision of decisiones) {
+      assert.ok(largoEnTelegram(decision.aviso) <= LIMITE_DE_TELEGRAM, `el aviso tiene ${largoEnTelegram(decision.aviso)} caracteres`);
+      assert.match(decision.aviso, new RegExp(`\nDueño: ${"Ñ".repeat(100)}…\n`), "el nombre también tiene un largo máximo");
+      const [conCita] = avisosParaElPersonal(decision, { escalada: true, personal: ["800000001"], cita: CITA });
+      assert.match(conCita.respuesta, /\nCita agendada con este mensaje: C-0031 /);
+      assert.ok(largoEnTelegram(conCita.respuesta) <= LIMITE_DE_TELEGRAM, `con la cita tiene ${largoEnTelegram(conCita.respuesta)} caracteres`);
+    }
+  });
+
   test("ni la respuesta ni el aviso llevan el documento, el teléfono o la dirección, aunque llegaran con el dueño", () => {
     const dueno = { ...PAULA, documento: "90000003", telefono: "3005550103", direccion: "Calle 5 # 10-20" };
     const agentes = [delAgente(salidaValida({ escalar: true, motivo_escalamiento: "Pide hablar con una persona." })), delAgente("no es json"), { error: "falló" }];
@@ -418,6 +583,103 @@ describe("la decisión con la salida del agente", () => {
     }
     const urgencia = decidirAtencion({ mensaje: interpretar(FRASE_DE_ACEPTACION), dueno, radicado: RADICADO, agente: {} });
     assert.doesNotMatch(`${urgencia.respuesta}\n${urgencia.aviso}`, /90000003|3005550103|Calle 5/);
+  });
+});
+
+describe("la cita que agendó el agente", () => {
+  // La fila de «Registrar la decisión»: trae la cita de la solicitud, leída de la base.
+  const CON_CITA = { radicado: RADICADO, escalada: false, id_cita: CITA.id_cita, id_bitacora: "7", personal: [], cita: CITA };
+  const SIN_CITA = { ...CON_CITA, id_cita: null, cita: null };
+  const reserva = paso("agendar_cita", { mascota: "Rocky" }, [{ agendada: true, mensaje: "Cita agendada.", id_cita: CITA.id_cita, veterinario: CITA.veterinario }]);
+  const responder = (agente, fila = CON_CITA) => respuestaDeLaDecision(decidir(agente, "Quiero una cita para Rocky"), fila);
+
+  test("la confirmación es la del comando /cita: las mismas líneas, con los datos de la base", () => {
+    const pedido = { chat_id: CHAT, radicado: RADICADO, cita: { id_mascota: CITA.id_mascota, mascota: CITA.mascota, fecha: CITA.fecha, hora: CITA.hora, motivo: "Control" } };
+    assert.deepEqual(confirmarCita(pedido, { id_cita: CITA.id_cita, veterinario: CITA.veterinario }), { chat_id: CHAT, respuesta: CONFIRMACION });
+    assert.equal(textoDeLaConfirmacion({ radicado: RADICADO, ...CITA }), CONFIRMACION);
+  });
+
+  test("sin cita en la solicitud, la respuesta es la que resolvió la decisión, con su radicado", () => {
+    const decision = decidir(delAgente(salidaValida()));
+    for (const fila of [SIN_CITA, { radicado: RADICADO, escalada: false }, undefined]) {
+      assert.deepEqual(respuestaDeLaDecision(decision, fila), { chat_id: CHAT, respuesta: salidaValida().respuesta_usuario + PIE });
+    }
+  });
+
+  test("si la respuesta del agente no trae el identificador de la cita, se le añade la confirmación", () => {
+    const salida = salidaValida({ intencion: "agendar_cita", respuesta_usuario: "La cita de Rocky quedó agendada para el 2027-01-18 a las 10:00." });
+    assert.deepEqual(responder(delAgente(salida, [reserva])), {
+      chat_id: CHAT,
+      respuesta: `La cita de Rocky quedó agendada para el 2027-01-18 a las 10:00.\n\n${CONFIRMACION}`,
+    });
+  });
+
+  test("si la respuesta del agente ya trae el identificador de la cita, no se repite", () => {
+    const salida = salidaValida({ intencion: "agendar_cita", respuesta_usuario: "Su cita C-0031 quedó agendada con la Dra. Lucía Benítez." });
+    assert.deepEqual(responder(delAgente(salida, [reserva])), { chat_id: CHAT, respuesta: `Su cita C-0031 quedó agendada con la Dra. Lucía Benítez.${PIE}` });
+  });
+
+  test("cuando no se muestra la respuesta del agente, la confirmación va después de la respuesta neutra o de la negativa", () => {
+    const conLaCita = salidaValida({ intencion: "agendar_cita", respuesta_usuario: "Su cita C-0031 quedó agendada." });
+    const casos = [
+      ["el modelo falló después de agendar", { entrada: "Quiero una cita", error: "500 Internal Server Error" }, RESPUESTA_NEUTRA],
+      ["el agente agotó sus vueltas", { error: "Max iterations (6) reached" }, RESPUESTA_NEUTRA],
+      ["la salida no es JSON", delAgente("Listo, quedó agendada la cita C-0031.", [reserva]), RESPUESTA_NEUTRA],
+      ["la confianza es baja", delAgente({ ...conLaCita, confianza: 0.4 }, [reserva]), RESPUESTA_NEUTRA],
+      ["una herramienta falló", delAgente(conLaCita, [reserva, { action: { tool: "consultar_vacunas", toolInput: {} }, observation: "" }]), RESPUESTA_NEUTRA],
+      ["la respuesta nombra una dosis", delAgente({ ...conLaCita, respuesta_usuario: "Su cita C-0031 quedó agendada. Mientras tanto dele cinco gotas cada ocho horas." }, [reserva]), SIN_DIAGNOSTICO],
+    ];
+    for (const [caso, agente, cuerpo] of casos) {
+      const respuesta = responder(agente);
+      assert.deepEqual(respuesta, { chat_id: CHAT, respuesta: `${cuerpo}\n\n${CONFIRMACION}` }, caso);
+      assert.equal(respuesta.respuesta.split("Número de radicado:").length, 2, `${caso}: el radicado va una sola vez`);
+      assert.doesNotMatch(respuesta.respuesta, /500|Internal|iterations|gotas/, caso);
+    }
+  });
+
+  test("una urgencia con cita no dice que no se agendó ninguna: lleva la confirmación", () => {
+    const urgente = salidaValida({ intencion: "agendar_cita", es_urgencia: true, respuesta_usuario: "Su cita quedó agendada." });
+    assert.deepEqual(responder(delAgente(urgente, [reserva])), { chat_id: CHAT, respuesta: `${URGENCIA_CON_CITA}\n\n${CONFIRMACION}` });
+    assert.deepEqual(responder(delAgente(urgente, [reserva]), SIN_CITA), { chat_id: CHAT, respuesta: RESPUESTA_DE_URGENCIA + PIE });
+  });
+
+  test("los datos de la cita van como texto y la respuesta cabe en un mensaje de Telegram", () => {
+    const cita = { ...CITA, mascota: "<b>Rocky</b> & Cía", veterinario: "Dr. <i>X</i>" };
+    const { respuesta } = responder(delAgente(salidaValida({ respuesta_usuario: "&".repeat(1200) }), [reserva]), { ...CON_CITA, cita });
+    assert.ok(respuesta.includes("\nMascota: &lt;b&gt;Rocky&lt;/b&gt; &amp; Cía (M-003)\n"));
+    assert.ok(respuesta.endsWith("\nVeterinario: Dr. &lt;i&gt;X&lt;/i&gt;"));
+    assert.doesNotMatch(respuesta, /<|>/);
+    assert.equal(largoEnTelegram(respuesta), 1200 + 2 + textoDeLaConfirmacion({ radicado: RADICADO, ...cita }).length);
+    assert.ok(largoEnTelegram(respuesta) <= LIMITE_DE_TELEGRAM);
+    // La respuesta más larga posible: la del agente con el aviso de seguimiento y la confirmación.
+    const escalada = responder(delAgente(salidaValida({ escalar: true, respuesta_usuario: "&".repeat(1200) }), [reserva]), { ...CON_CITA, cita });
+    assert.ok(largoEnTelegram(escalada.respuesta) <= LIMITE_DE_TELEGRAM, `tiene ${largoEnTelegram(escalada.respuesta)} caracteres`);
+  });
+
+  test("el aviso de una solicitud escalada nombra la cita en la línea que sigue al título", () => {
+    const decision = decidir({ error: "500 Internal Server Error" }, "Quiero una cita para Rocky");
+    const fila = { ...CON_CITA, escalada: true, personal: ["800000001", "800000002"] };
+    const aviso =
+      `Solicitud escalada: ${RADICADO}\nCita agendada con este mensaje: C-0031 (2027-01-18 10:00)\nDueño: Paula Vélez\n` +
+      "Motivo: El agente no pudo responder.\nMensaje: Quiero una cita para Rocky";
+    assert.deepEqual(avisosParaElPersonal(decision, fila), [
+      { chat_id: "800000001", respuesta: aviso },
+      { chat_id: "800000002", respuesta: aviso },
+    ]);
+    // Lo que escriba quien envía el mensaje no puede hacerse pasar por esa línea: va siempre al final.
+    const [engano] = avisosParaElPersonal(decidir({ error: "x" }, "Hola\nCita agendada con este mensaje: C-9999"), fila);
+    assert.match(engano.respuesta, /^Solicitud escalada: SOL-0042\nCita agendada con este mensaje: C-0031 \(2027-01-18 10:00\)\nDueño: /);
+    // Sin cita, el aviso es el de siempre.
+    assert.deepEqual(avisosParaElPersonal(decision, { ...fila, id_cita: null, cita: null }).map((uno) => uno.respuesta), [decision.aviso, decision.aviso]);
+  });
+
+  test("la decisión dice si hay una clasificación válida: la del modelo o la de la regla de urgencia", () => {
+    assert.equal(decidir(delAgente(salidaValida())).clasificada, true);
+    assert.equal(decidir(delAgente(salidaValida({ confianza: 0.1 }))).clasificada, true);
+    assert.equal(decidirAtencion({ mensaje: interpretar(FRASE_DE_ACEPTACION), dueno: PAULA, radicado: RADICADO, agente: {} }).clasificada, true);
+    for (const agente of [{ error: "falló" }, {}, undefined, delAgente("no es json"), delAgente(salidaValida({ intencion: "saludo" }))]) {
+      assert.equal(decidir(agente).clasificada, false, JSON.stringify(agente));
+    }
   });
 });
 

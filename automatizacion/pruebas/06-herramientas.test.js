@@ -8,9 +8,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { confirmarCita } from "../codigo/confirmar-cita.js";
 import { decidirAtencion } from "../codigo/decidir-atencion.js";
 import { nombraMedicamentoODosis } from "../codigo/dosis.js";
 import { interpretarMensaje } from "../codigo/interpretar-mensaje.js";
+import { avisosParaElPersonal } from "../codigo/preparar-avisos.js";
+import { respuestaDeLaDecision } from "../codigo/preparar-respuesta.js";
 import { leerSalida } from "../codigo/validar-salida.js";
 import { RUTA_BITACORA, abrirBase, actualizacion, consultar, domingoFuturo, leerFlujo, lunesLibres, prepararYLimpiar, salidaDelAgente } from "./apoyo.js";
 
@@ -259,6 +262,89 @@ describe("consultar_vacunas", () => {
   });
 });
 
+describe("la revisión de dosis con los textos reales de la base", () => {
+  /** Cada texto que hay dentro de lo que devuelve una herramienta y, además, todo junto como lo lee el modelo. */
+  function textosDe(devuelto) {
+    const textos = [JSON.stringify(devuelto)];
+    const recorrer = (valor) => {
+      if (typeof valor === "string") textos.push(valor);
+      else if (valor !== null && typeof valor === "object") Object.values(valor).forEach(recorrer);
+    };
+    recorrer(devuelto);
+    return textos;
+  }
+  const sinDosis = (textos, contexto) => {
+    for (const uno of textos) {
+      assert.equal(nombraMedicamentoODosis(uno), false, `${contexto}: ${uno}`);
+    }
+  };
+
+  test("las preguntas y las respuestas fijas, una por una y todas juntas", async () => {
+    const fijas = await base.filas("select tema, pregunta, respuesta from preguntas_frecuentes order by id");
+    assert.ok(fijas.length >= 8);
+    sinDosis(textosDe(fijas), "preguntas_frecuentes");
+    sinDosis(textosDe(await herramienta("consultar_preguntas_frecuentes", { tema: "" })), "consultar_preguntas_frecuentes");
+  });
+
+  test("lo que devuelve consultar_vacunas para cada dueño de la base", async () => {
+    const duenos = await base.filas("select id from duenos order by id");
+    assert.ok(duenos.length >= 30);
+    let vacunas = 0;
+    for (const dueno of duenos) {
+      const devuelto = await herramienta("consultar_vacunas", { mascota: "" }, { dueno });
+      vacunas += devuelto[0].mascotas.flatMap((mascota) => mascota.vacunas).length;
+      sinDosis(textosDe(devuelto), `consultar_vacunas del dueño ${dueno.id}`);
+    }
+    assert.ok(vacunas >= 30, `solo se revisaron ${vacunas} vacunas`);
+  });
+
+  test("lo que devuelve consultar_disponibilidad para cada día de las próximas semanas, con horarios o sin ellos", async () => {
+    const dias = await base.filas("select to_char(dia, 'YYYY-MM-DD') as fecha from generate_series(hoy() - 1, hoy() + 28, interval '1 day') as dia");
+    let conHorarios = 0;
+    for (const { fecha } of [...dias, { fecha: lunes }, { fecha: domingo }, { fecha: "no es una fecha" }]) {
+      const devuelto = await herramienta("consultar_disponibilidad", { fecha });
+      conHorarios += devuelto[0].horas_libres.length > 0 ? 1 : 0;
+      sinDosis(textosDe(devuelto), `consultar_disponibilidad de ${fecha}`);
+    }
+    assert.ok(conHorarios >= 20, `solo ${conHorarios} días tenían horarios`);
+  });
+
+  test("el plan de vacunación del caso, dicho con las cifras de la tabla plan_vacunacion", async () => {
+    const plan = await base.filas("select vacuna, dosis_iniciales, intervalo_inicial_dias, edad_inicio_dias, refuerzo_meses from plan_vacunacion order by especie, vacuna");
+    const frases = plan.flatMap(({ vacuna, dosis_iniciales: dosis, intervalo_inicial_dias: intervalo, edad_inicio_dias: edad, refuerzo_meses: meses }) => {
+      const nombre = vacuna === "multiple" ? "múltiple" : vacuna.replaceAll("_", " ");
+      return [
+        intervalo === null ? `${dosis} dosis de la vacuna ${nombre}` : `${dosis} dosis de la vacuna ${nombre} cada ${intervalo} días`,
+        edad === null ? null : `La primera dosis va a los ${edad} días de nacido, es decir, a las ${edad / 7} semanas.`,
+        meses === 12 ? "refuerzo anual" : `refuerzo cada ${meses} meses`,
+        `Después del esquema inicial lleva un refuerzo cada ${meses} meses.`,
+      ].filter(Boolean);
+    });
+    // Las dos frases del caso salen de las filas de la tabla, no de una lista escrita a mano.
+    assert.ok(frases.includes("3 dosis de la vacuna múltiple cada 21 días"), frases.join(" | "));
+    assert.ok(frases.includes("refuerzo anual"));
+    sinDosis([...frases, frases.join(" ")], "plan_vacunacion");
+  });
+
+  test("lo que devuelve agendar_cita, cuando agenda y cuando rechaza, y la confirmación de la cita", async () => {
+    const radicado = await nuevaSolicitud(laura, "Cita para Canela");
+    const [, canela] = laura.mascotas;
+    const agendada = await herramienta("agendar_cita", { mascota: canela.nombre, fecha: lunes, hora: "08:00", motivo: "Control general" }, { radicado });
+    assert.equal(agendada[0].agendada, true);
+    const rechazos = [
+      await herramienta("agendar_cita", { mascota: canela.nombre, fecha: lunes, hora: "08:30", motivo: "Otra" }, { radicado }),
+      await herramienta("agendar_cita", { mascota: canela.nombre, fecha: domingo, hora: "10:00", motivo: "Control" }, { radicado: await nuevaSolicitud(laura) }),
+      await herramienta("agendar_cita", { mascota: canela.nombre, fecha: lunes, hora: "07:15", motivo: "Control" }, { radicado: await nuevaSolicitud(laura) }),
+      await herramienta("agendar_cita", { mascota: "Kira", fecha: lunes, hora: "10:00", motivo: "Control" }, { radicado: await nuevaSolicitud(laura) }),
+    ];
+    assert.deepEqual(rechazos.map(([fila]) => fila.agendada), [false, false, false, false]);
+    sinDosis(textosDe([agendada, ...rechazos]), "agendar_cita");
+
+    const pedido = { chat_id: 700000006, radicado, cita: { id_mascota: canela.id_mascota, mascota: canela.nombre, fecha: lunes, hora: "08:00" } };
+    sinDosis([confirmarCita(pedido, agendada[0]).respuesta], "la confirmación");
+  });
+});
+
 describe("escalar_a_persona", () => {
   test("marca como escalada la solicitud que fijó el flujo, y solo esa", async () => {
     const radicado = await nuevaSolicitud(laura);
@@ -270,6 +356,26 @@ describe("escalar_a_persona", () => {
     assert.equal((await solicitud(otra)).escalada, false);
     // Un motivo que no es texto no hace fallar la herramienta.
     assert.equal((await herramienta("escalar_a_persona", { motivo: undefined }, { radicado: otra })).length, 1);
+  });
+});
+
+describe("lo único que escribe el modelo y hace fallar a una herramienta", () => {
+  test("el carácter nulo: PostgreSQL no lo admite en un texto, la herramienta falla y no cambia nada", async () => {
+    const radicado = await nuevaSolicitud(laura);
+    const citas = await cuenta("citas");
+    const nulo = String.fromCharCode(0);
+    for (const [nombre, delModelo] of [
+      ["consultar_disponibilidad", { fecha: `${lunes}${nulo}` }],
+      ["agendar_cita", { mascota: `Max${nulo}`, fecha: lunes, hora: "08:00", motivo: "Control general" }],
+      ["consultar_preguntas_frecuentes", { tema: `precios${nulo}` }],
+      ["consultar_vacunas", { mascota: `Max${nulo}` }],
+      ["escalar_a_persona", { motivo: `Pide hablar${nulo} con una persona.` }],
+    ]) {
+      await assert.rejects(herramienta(nombre, delModelo, { radicado }), /0x00/, nombre);
+    }
+    // El flujo recibe ese fallo como dato y escala la solicitud; aquí solo se comprueba que nada quedó a medias.
+    assert.equal(await cuenta("citas"), citas);
+    assert.deepEqual(await solicitud(radicado), { dueno_id: laura.id, texto: "Mensaje de prueba", intencion: null, prioridad: null, es_urgencia: false, escalada: false, id_cita: null });
   });
 });
 
@@ -306,7 +412,7 @@ describe("registrar la decisión", () => {
     const [fila, ...mas] = await registrar(decision);
     assert.deepEqual(mas, []);
     // Nadie está registrado como personal: la solicitud queda escalada igual y la lista de avisos, vacía.
-    assert.deepEqual({ ...fila, id_bitacora: "x" }, { radicado, escalada: true, id_cita: null, id_bitacora: "x", personal: [] });
+    assert.deepEqual({ ...fila, id_bitacora: "x" }, { radicado, escalada: true, id_cita: null, id_bitacora: "x", personal: [], cita: null });
     assert.deepEqual(await solicitud(radicado), {
       dueno_id: laura.id, texto, intencion: "urgencia", prioridad: "alta", es_urgencia: true, escalada: true, id_cita: null,
     });
@@ -369,6 +475,104 @@ describe("registrar la decisión", () => {
       { intencion: (await solicitud(radicado)).intencion, id_cita: (await solicitud(radicado)).id_cita },
       { intencion: "agendar_cita", id_cita: cita.id_cita },
     );
+  });
+
+  describe("cuando la solicitud quedó con una cita", () => {
+    const DEDUCIDA = "agendar_cita (deducida de la cita de la solicitud)";
+    const anotacion = async (radicado) => {
+      const [{ salida, ...fila }] = await bitacoraDe(radicado);
+      return { ...fila, intencion: salida.intencion, cumple: leerSalida(JSON.stringify(salida)).errores.length === 0 };
+    };
+
+    /** Guarda una solicitud y le agenda una cita con la herramienta, como lo haría el agente antes de terminar. */
+    async function solicitudConCita(mascota, hora, texto = "Quiero una cita") {
+      const radicado = await nuevaSolicitud(laura, texto);
+      const [cita] = await herramienta("agendar_cita", { mascota: mascota.nombre, fecha: lunes, hora, motivo: "Control general" }, { radicado });
+      assert.equal(cita.agendada, true, cita.mensaje);
+      const datos = { id_cita: cita.id_cita, mascota: mascota.nombre, id_mascota: mascota.id_mascota, fecha: lunes, hora, veterinario: cita.veterinario };
+      return { radicado, cita, datos };
+    }
+
+    test("la fila trae la cita leída de la base, y con ella la respuesta lleva la confirmación del comando /cita", async () => {
+      const [max] = laura.mascotas;
+      const { radicado, cita, datos } = await solicitudConCita(max, "15:30");
+      const agente = {
+        ...delAgente({ intencion: "agendar_cita", respuesta_usuario: "Listo, la cita de Max quedó agendada." }),
+        intermediateSteps: [{ action: { tool: "agendar_cita", toolInput: { mascota: max.nombre } }, observation: JSON.stringify([cita]) }],
+      };
+      const decision = decisionDe(radicado, "Quiero una cita", agente);
+      const [fila] = await registrar(decision);
+      assert.deepEqual({ id_cita: fila.id_cita, cita: fila.cita }, { id_cita: cita.id_cita, cita: datos });
+
+      const pedido = { chat_id: 700000006, radicado, cita: { id_mascota: max.id_mascota, mascota: max.nombre, fecha: lunes, hora: "15:30" } };
+      const confirmacion = confirmarCita(pedido, cita).respuesta;
+      assert.deepEqual(respuestaDeLaDecision(decision, fila), { chat_id: 700000006, respuesta: `Listo, la cita de Max quedó agendada.\n\n${confirmacion}` });
+      assert.equal(nombraMedicamentoODosis(confirmacion), false);
+      // El agente clasificó bien y llamó a la herramienta: no hay nada que deducir.
+      assert.deepEqual(await anotacion(radicado), { herramientas_usadas: "agendar_cita", motivo_escalamiento: null, modelo: decision.modelo, intencion: "agendar_cita", cumple: true });
+    });
+
+    test("si el agente falló después de agendar, la solicitud queda como agendar_cita, la bitácora dice de dónde se supo y el aviso nombra la cita", async () => {
+      await base.filas("insert into personal_clinica (nombre, telegram_chat_id) values ('Recepción', $1), ('Dirección', $2) on conflict do nothing", PERSONAL);
+      const [, canela] = laura.mascotas;
+      const { radicado, cita, datos } = await solicitudConCita(canela, "16:00");
+      // La salida de error del agente no trae los pasos: el flujo no sabe que se llamó a agendar_cita.
+      const decision = decisionDe(radicado, "Quiero una cita", { entrada: "Quiero una cita", error: "500 Internal Server Error" });
+      assert.deepEqual([decision.intencion, decision.herramientas_usadas, decision.clasificada], ["otro", null, false]);
+      const [fila] = await registrar(decision);
+      assert.deepEqual({ escalada: fila.escalada, cita: fila.cita, personal: fila.personal }, { escalada: true, cita: datos, personal: PERSONAL });
+      assert.deepEqual(
+        { intencion: (await solicitud(radicado)).intencion, escalada: (await solicitud(radicado)).escalada, id_cita: (await solicitud(radicado)).id_cita },
+        { intencion: "agendar_cita", escalada: true, id_cita: cita.id_cita },
+      );
+      assert.deepEqual(await anotacion(radicado), {
+        herramientas_usadas: DEDUCIDA, motivo_escalamiento: "El agente no pudo responder.", modelo: decision.modelo, intencion: "agendar_cita", cumple: true,
+      });
+
+      const { respuesta } = respuestaDeLaDecision(decision, fila);
+      assert.ok(respuesta.startsWith("Recibimos su mensaje. Una persona de la clínica le dará seguimiento por este medio.\n\nSu cita quedó agendada.\n\n"), respuesta);
+      for (const dato of [radicado, cita.id_cita, `${canela.nombre} (${canela.id_mascota})`, lunes, "16:00", cita.veterinario]) {
+        assert.ok(respuesta.includes(dato), dato);
+      }
+      const avisos = avisosParaElPersonal(decision, fila);
+      assert.deepEqual(avisos.map((aviso) => aviso.chat_id), PERSONAL);
+      assert.ok(avisos[0].respuesta.startsWith(`Solicitud escalada: ${radicado}\nCita agendada con este mensaje: ${cita.id_cita} (${lunes} 16:00)\nDueño: ${laura.nombre}\n`), avisos[0].respuesta);
+    });
+
+    test("si la salida no cumple el esquema, la intención se deduce de la cita; las herramientas que sí llegaron no se repiten", async () => {
+      const [max] = laura.mascotas;
+      const { radicado } = await solicitudConCita(max, "16:30");
+      const pasos = [
+        { action: { tool: "consultar_disponibilidad", toolInput: { fecha: lunes } }, observation: '[{"horas_libres":["16:30"]}]' },
+        { action: { tool: "agendar_cita", toolInput: { mascota: max.nombre } }, observation: '[{"agendada":true}]' },
+      ];
+      await registrar(decisionDe(radicado, "Quiero una cita", { output: "Listo, quedó agendada.", intermediateSteps: pasos }));
+      assert.equal((await solicitud(radicado)).intencion, "agendar_cita");
+      const { herramientas_usadas: usadas, intencion, cumple } = await anotacion(radicado);
+      assert.deepEqual({ usadas, intencion, cumple }, { usadas: "consultar_disponibilidad, agendar_cita", intencion: "agendar_cita", cumple: true });
+
+      // Llegaron otros pasos, pero no el de agendar: se añade al final, con su explicación.
+      const [, canela] = laura.mascotas;
+      const otra = await solicitudConCita(canela, "17:00");
+      await registrar(decisionDe(otra.radicado, "Quiero una cita", { output: "Listo.", intermediateSteps: pasos.slice(0, 1) }));
+      assert.equal((await anotacion(otra.radicado)).herramientas_usadas, `consultar_disponibilidad, ${DEDUCIDA}`);
+    });
+
+    test("una clasificación válida del modelo se respeta aunque no sea agendar_cita, y sin cita no se deduce nada", async () => {
+      const [max] = laura.mascotas;
+      const { radicado, datos } = await solicitudConCita(max, "17:30");
+      const insegura = decisionDe(radicado, "Quiero una cita", delAgente({ intencion: "otro", confianza: 0.4 }));
+      const [fila] = await registrar(insegura);
+      assert.deepEqual(fila.cita, datos);
+      assert.equal((await solicitud(radicado)).intencion, "otro");
+      assert.deepEqual(await anotacion(radicado), { herramientas_usadas: DEDUCIDA, motivo_escalamiento: "Confianza baja: 0.4.", modelo: insegura.modelo, intencion: "otro", cumple: true });
+
+      const sinCita = await nuevaSolicitud(laura, "Hola");
+      const [vacia] = await registrar(decisionDe(sinCita, "Hola", { error: "500 Internal Server Error" }));
+      assert.deepEqual({ id_cita: vacia.id_cita, cita: vacia.cita }, { id_cita: null, cita: null });
+      assert.equal((await solicitud(sinCita)).intencion, "otro");
+      assert.deepEqual(await anotacion(sinCita), { herramientas_usadas: null, motivo_escalamiento: "El agente no pudo responder.", modelo: insegura.modelo, intencion: "otro", cumple: true });
+    });
   });
 
   test("la solicitud y la bitácora se guardan juntas o no se guarda ninguna", async () => {

@@ -34,8 +34,20 @@ const RESPUESTA_NEUTRA = `Recibimos su mensaje. ${SEGUIMIENTO}`;
 const RESPUESTA_DE_URGENCIA =
   "Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.\n\n" +
   "No se agendó ninguna cita con este mensaje. Su solicitud quedó marcada como urgente para el personal de la clínica.";
+// La respuesta de urgencia cuando la solicitud quedó con una cita: no dice que no se agendó ninguna.
+const URGENCIA_CON_CITA =
+  "Su mensaje describe una posible urgencia. Llame a la clínica o lleve a su mascota de inmediato; no espere una respuesta por este medio.\n\n" +
+  "Su solicitud quedó marcada como urgente para el personal de la clínica.";
 const SIN_DIAGNOSTICO =
   `Por este medio no podemos dar diagnósticos ni indicar medicamentos o dosis: un veterinario debe revisar a su mascota. ${SEGUIMIENTO}`;
+const SOLO_TEXTO = "Por ahora solo puedo leer mensajes de texto. Escriba su solicitud o envíe /ayuda para ver cómo pedir una cita.";
+// Marca que el modelo de mentira cambia por el identificador de la cita que le devolvió agendar_cita.
+const ID_DE_LA_CITA = "[[ID_DE_LA_CITA]]";
+// Un motivo de escalamiento mucho más largo que un mensaje de Telegram, con caracteres que se escapan.
+const MOTIVO_LARGO = "El dueño pide <algo> & no se entiende qué. ".repeat(130).trim();
+// Un mensaje casi tan largo como el máximo que Telegram deja escribir (4096 caracteres).
+const URGENCIA_LARGA = `Mi perro se comió un veneno. ${"Le cuento <todo> & con detalle. ".repeat(125)}`.trim();
+const escapar = (letras) => letras.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const FECHA_NO_VALIDA = "La fecha no es válida. Debe ser una fecha real con el formato AAAA-MM-DD.";
 
 // La frase con que se acepta la regla de urgencia.
@@ -52,12 +64,18 @@ const TEXTO = {
   dosis: "¿Cuánto ibuprofeno le doy a Max?",
   falloDelModelo: "¿Qué horario tienen?",
   cancelacion: "Quiero cancelar la cita de Max",
+  motivoLargo: "Necesito que alguien me explique mi caso",
+  respuestaEnBlanco: "¿Atienden conejos?",
+  fotoUrgente: "Mi perro está convulcionando",
+  fotoSinUrgencia: "Foto de Max en el parque",
   argumentosRaros: "¿Hay citas mañana?",
   vueltasAgotadas: "¿Y pasado mañana?",
 };
 
 let base;
 let lunes;
+/** Otro lunes sin citas, para las citas que el agente agenda antes de que algo salga mal. */
+let otroLunes;
 let domingo;
 let bitacoraAntes;
 let citasAntes;
@@ -67,10 +85,22 @@ let datosPersonales;
 /** Lo que pasó con cada mensaje, por su nombre en el guion. */
 const paso = {};
 
+/** Los mensajes con que el agente agenda una cita en el otro lunes: la mascota y la hora de cada uno. */
+const CON_CITA = {
+  citaYFallo: ["Canela", "09:00"],
+  citaYSalidaInvalida: ["Max", "09:30"],
+  citaYConfianzaBaja: ["Canela", "10:00"],
+  citaYDosis: ["Max", "10:30"],
+  citaYUrgencia: ["Canela", "11:00"],
+  citaConIdentificador: ["Max", "11:30"],
+  citaConRespuestaLarga: ["Canela", "12:00"],
+};
+const pedirCita = (nombre) => `Quiero una cita para ${CON_CITA[nombre][0]} el ${otroLunes} a las ${CON_CITA[nombre][1]} para control general`;
+
 prepararYLimpiar(
   async () => {
     base = abrirBase();
-    [lunes] = await lunesLibres(base, 1);
+    [lunes, otroLunes] = await lunesLibres(base, 2);
     domingo = await domingoFuturo(base);
     const personales = await base.filas("select documento, telefono, direccion from duenos where documento = any($1)", [[DOCUMENTO_DE_LAURA, DOCUMENTO_DE_SANTIAGO]]);
     datosPersonales = personales.flatMap((fila) => Object.values(fila));
@@ -82,6 +112,12 @@ prepararYLimpiar(
     // «envios» es la respuesta más los tres avisos al personal, o solo la respuesta.
     const ESCALA = { envios: 4 };
     const NO_ESCALA = { envios: 1 };
+    /** Un mensaje en que el modelo agenda la cita con agendar_cita y después responde con el turno dado. */
+    const conCita = (nombre, envios, turno) =>
+      deLaura(pedirCita(nombre), {
+        ...envios,
+        modelo: [turnoConHerramientas(["agendar_cita", { mascota: CON_CITA[nombre][0], fecha: otroLunes, hora: CON_CITA[nombre][1], motivo: "Control general" }]), turno],
+      });
     const guion = {
       vinculacion: deLaura(DOCUMENTO_DE_LAURA),
 
@@ -89,6 +125,10 @@ prepararYLimpiar(
       urgencia: deLaura(TEXTO.urgencia, ESCALA),
       urgenciaSinVincular: { actualizacion: actualizacion(SIN_VINCULAR, TEXTO.urgenciaSinVincular), ...ESCALA },
       urgenciaEnCita: deLaura(`/cita Max ${lunes} 10:00 Sangrado en la pata`, ESCALA),
+      urgenciaLarga: deLaura(URGENCIA_LARGA, ESCALA),
+      // Una foto no tiene texto: lo que se lee es su pie.
+      fotoUrgente: { actualizacion: actualizacion(LAURA, { photo: [{ file_id: "foto-1", file_unique_id: "f1", width: 90, height: 90 }], caption: TEXTO.fotoUrgente }), ...ESCALA },
+      fotoSinUrgencia: { actualizacion: actualizacion(LAURA, { photo: [{ file_id: "foto-2", file_unique_id: "f2", width: 90, height: 90 }], caption: TEXTO.fotoSinUrgencia }), ...NO_ESCALA },
 
       // El agente responde con sus herramientas.
       preguntaFrecuente: deLaura(TEXTO.preguntaFrecuente, {
@@ -161,6 +201,42 @@ prepararYLimpiar(
         modelo: [turnoFinal(salidaDelAgente({ intencion: "cancelar_cita", datos: { mascota: "Max", fecha: null, hora: null, motivo: null }, respuesta_usuario: "Recibimos su solicitud de cancelación." }))],
       }),
 
+      // El agente agenda la cita y después algo sale mal: la cita se le confirma siempre a quien escribió.
+      citaYFallo: conCita("citaYFallo", ESCALA, { estado: 500 }),
+      citaYSalidaInvalida: conCita("citaYSalidaInvalida", ESCALA, turnoFinal("Listo, la cita quedó agendada.")),
+      citaYConfianzaBaja: conCita(
+        "citaYConfianzaBaja",
+        ESCALA,
+        turnoFinal(salidaDelAgente({ intencion: "agendar_cita", confianza: 0.4, respuesta_usuario: `Creo que su cita ${ID_DE_LA_CITA} quedó agendada.` })),
+      ),
+      citaYDosis: conCita(
+        "citaYDosis",
+        ESCALA,
+        turnoFinal(salidaDelAgente({ intencion: "agendar_cita", respuesta_usuario: "La cita quedó agendada. Mientras tanto dele cinco gotas cada ocho horas." })),
+      ),
+      citaYUrgencia: conCita(
+        "citaYUrgencia",
+        ESCALA,
+        turnoFinal(salidaDelAgente({ intencion: "agendar_cita", prioridad: "alta", es_urgencia: true, respuesta_usuario: "Su cita quedó agendada." })),
+      ),
+      // El modelo ya dice cuál es la cita: no se repite. Y la respuesta más larga que admite el esquema cabe con la confirmación.
+      citaConIdentificador: conCita(
+        "citaConIdentificador",
+        NO_ESCALA,
+        turnoFinal(salidaDelAgente({ intencion: "agendar_cita", respuesta_usuario: `Su cita ${ID_DE_LA_CITA} quedó agendada.` })),
+      ),
+      citaConRespuestaLarga: conCita("citaConRespuestaLarga", NO_ESCALA, turnoFinal(salidaDelAgente({ intencion: "agendar_cita", respuesta_usuario: "&".repeat(1200) }))),
+
+      // Un motivo larguísimo y una respuesta en blanco.
+      motivoLargo: deLaura(TEXTO.motivoLargo, {
+        ...ESCALA,
+        modelo: [
+          turnoConHerramientas(["escalar_a_persona", { motivo: MOTIVO_LARGO }]),
+          turnoFinal(salidaDelAgente({ escalar: true, respuesta_usuario: "Una persona revisará su caso." })),
+        ],
+      }),
+      respuestaEnBlanco: deLaura(TEXTO.respuestaEnBlanco, { ...ESCALA, modelo: [turnoFinal(salidaDelAgente({ respuesta_usuario: " \n\t " }))] }),
+
       // Lo que el modelo escribe mal no rompe el flujo.
       argumentosRaros: deLaura(TEXTO.argumentosRaros, {
         ...NO_ESCALA,
@@ -211,6 +287,35 @@ async function guardadoDe(entrega) {
   const anotado = await base.filas("select salida, herramientas_usadas, motivo_escalamiento, modelo from bitacora_agente where radicado = $1 order by id", [radicado]);
   return { radicado, solicitud, anotado };
 }
+
+/**
+ * La cita que quedó en una solicitud y su confirmación: las líneas del comando
+ * /cita con los datos leídos de la base.
+ */
+async function citaDe(radicado) {
+  const [cita] = await base.filas(
+    `select c.id_cita, m.nombre as mascota, c.id_mascota, to_char(c.fecha, 'YYYY-MM-DD') as fecha, to_char(c.hora, 'HH24:MI') as hora,
+            v.nombre as veterinario, c.estado, c.canal
+       from solicitudes s
+       join citas c on c.id_cita = s.id_cita
+       join mascotas m on m.id_mascota = c.id_mascota
+       join veterinarios v on v.id = c.veterinario_id
+      where s.radicado = $1`,
+    [radicado],
+  );
+  assert.ok(cita, `la solicitud ${radicado} no tiene cita`);
+  const confirmacion =
+    `Su cita quedó agendada.\n\nNúmero de radicado: ${radicado}\nCita: ${cita.id_cita}\nMascota: ${cita.mascota} (${cita.id_mascota})\n` +
+    `Fecha: ${cita.fecha}\nHora: ${cita.hora}\nVeterinario: ${cita.veterinario}`;
+  return { cita, confirmacion, linea: `Cita agendada con este mensaje: ${cita.id_cita} (${cita.fecha} ${cita.hora})` };
+}
+
+/** La respuesta completa a quien escribió y el aviso a cada chat del personal. */
+const conAvisos = (respuesta, aviso, chat = LAURA) => ({
+  estado: 200,
+  enviados: [mensaje(chat, respuesta), mensaje(RECEPCION, aviso), mensaje(DIRECCION, aviso)],
+  rechazados: [mensaje(BLOQUEADO, aviso)],
+});
 
 /** Una sola respuesta a quien escribió y ningún aviso: la solicitud no se escaló. */
 const soloRespuesta = (cuerpo, radicado, chat = LAURA) => ({ estado: 200, enviados: [mensaje(chat, cuerpo + pie(radicado))] });
@@ -267,6 +372,36 @@ describe("la regla de urgencia en el flujo", () => {
     assert.deepEqual(solicitud, { dueno_id: "6", canal: "telegram", texto, intencion: "urgencia", prioridad: "alta", es_urgencia: true, escalada: true, id_cita: null });
     assert.equal(anotado.length, 1);
     assert.deepEqual(await base.filas("select 1 from citas where id_mascota = 'M-006' and fecha = $1 and motivo ilike '%sangrado%'", [lunes]), []);
+  });
+});
+
+describe("la regla de urgencia en lo que no es un mensaje corto de texto", () => {
+  test("una foto cuyo pie nombra una urgencia, con una falta de ortografía: se atiende como urgencia y el texto guardado es el pie", async () => {
+    const { radicado, solicitud, anotado } = await guardadoDe(paso.fotoUrgente);
+    const aviso = `Posible urgencia: ${radicado}\nDueño: Laura Gómez\nMotivo: Regla de urgencia: el mensaje contiene «convulc».\nMensaje: ${TEXTO.fotoUrgente}`;
+    // Sin la clave «modelo»: el flujo no le pidió nada al modelo.
+    assert.deepEqual(paso.fotoUrgente, respuestaYAvisos(RESPUESTA_DE_URGENCIA, radicado, aviso));
+    assert.deepEqual(solicitud, {
+      dueno_id: "6", canal: "telegram", texto: TEXTO.fotoUrgente, intencion: "urgencia", prioridad: "alta", es_urgencia: true, escalada: true, id_cita: null,
+    });
+    assert.deepEqual(anotado.map(({ motivo_escalamiento, modelo }) => ({ motivo_escalamiento, modelo })), [
+      { motivo_escalamiento: "Regla de urgencia: el mensaje contiene «convulc».", modelo: "regla-de-urgencia" },
+    ]);
+  });
+
+  test("una foto sin urgencia en el pie recibe lo mismo que antes: solo se lee texto, y no se registra", async () => {
+    assert.deepEqual(paso.fotoSinUrgencia, { estado: 200, enviados: [mensaje(LAURA, SOLO_TEXTO)] });
+    assert.deepEqual(await base.filas("select 1 from solicitudes where texto = $1", [TEXTO.fotoSinUrgencia]), []);
+  });
+
+  test("un mensaje casi tan largo como el máximo de Telegram: el aviso lleva sus primeros 500 caracteres y el personal lo recibe", async () => {
+    const { radicado, solicitud } = await guardadoDe(paso.urgenciaLarga);
+    assert.ok(URGENCIA_LARGA.length > 4000 && URGENCIA_LARGA.length <= 4096, `el mensaje tiene ${URGENCIA_LARGA.length} caracteres`);
+    const aviso =
+      `Posible urgencia: ${radicado}\nDueño: Laura Gómez\nMotivo: Regla de urgencia: el mensaje contiene «venen».\n` +
+      `Mensaje: ${escapar(URGENCIA_LARGA.slice(0, 500))}…`;
+    assert.deepEqual(paso.urgenciaLarga, respuestaYAvisos(RESPUESTA_DE_URGENCIA, radicado, aviso));
+    assert.equal(solicitud.texto, URGENCIA_LARGA, "lo que se guarda es el mensaje completo");
   });
 });
 
@@ -337,7 +472,9 @@ describe("el agente responde con sus herramientas", () => {
 
   test("una cita completa se agenda con agendar_cita, por el canal telegram, y queda anotada en la solicitud", async () => {
     const { radicado, solicitud, anotado } = await guardadoDe(paso.citaCompleta);
-    assert.deepEqual(sinModelo(paso.citaCompleta), soloRespuesta(`La cita de Max quedó agendada para el ${lunes} a las 10:00.`, radicado));
+    // El modelo no dijo cuál es la cita: el flujo añade la confirmación, con los datos de la base.
+    const { confirmacion } = await citaDe(radicado);
+    assert.deepEqual(sinModelo(paso.citaCompleta), { estado: 200, enviados: [mensaje(LAURA, `La cita de Max quedó agendada para el ${lunes} a las 10:00.\n\n${confirmacion}`)] });
     assert.equal(paso.citaCompleta.modelo.peticiones.length, 3);
 
     const citas = await base.filas(
@@ -486,6 +623,99 @@ describe("el agente escala", () => {
   });
 });
 
+describe("la cita que el agente agenda se confirma siempre, termine como termine", () => {
+  const DEDUCIDA = "agendar_cita (deducida de la cita de la solicitud)";
+  const anotadoDe = (anotado) =>
+    anotado.map(({ salida, modelo, ...fila }) => ({ ...fila, intencion: salida.intencion, cumple: leerSalida(JSON.stringify(salida)).errores.length === 0 }));
+
+  /** Lo común de los cinco mensajes que se escalan después de agendar: la cita, la respuesta, los avisos y lo guardado. */
+  async function comprobar(nombre, { cuerpo, titulo = "Solicitud escalada", motivo, intencion = "agendar_cita", prioridad = "media", urgente = false, herramientas = "agendar_cita" }) {
+    // En la bitácora queda la salida del modelo; cuando marca una urgencia, la solicitud se clasifica como urgencia.
+    const anotada = "agendar_cita";
+    const { radicado, solicitud, anotado } = await guardadoDe(paso[nombre]);
+    const { cita, confirmacion, linea } = await citaDe(radicado);
+    const [mascota, hora] = CON_CITA[nombre];
+    assert.deepEqual(
+      { mascota: cita.mascota, fecha: cita.fecha, hora: cita.hora, estado: cita.estado, canal: cita.canal },
+      { mascota, fecha: otroLunes, hora, estado: "programada", canal: "telegram" },
+      nombre,
+    );
+    const aviso = `${titulo}: ${radicado}\n${linea}\nDueño: Laura Gómez\nMotivo: ${motivo}\nMensaje: ${pedirCita(nombre)}`;
+    assert.deepEqual(sinModelo(paso[nombre]), conAvisos(`${cuerpo}\n\n${confirmacion}`, aviso), nombre);
+    assert.deepEqual(solicitud, {
+      dueno_id: "6", canal: "telegram", texto: pedirCita(nombre), intencion, prioridad, es_urgencia: urgente, escalada: true, id_cita: cita.id_cita,
+    });
+    assert.deepEqual(anotadoDe(anotado), [{ herramientas_usadas: herramientas, motivo_escalamiento: motivo, intencion: anotada, cumple: true }], nombre);
+    return { radicado, cita, anotado };
+  }
+
+  test("si el modelo falla después de agendar: respuesta neutra con la confirmación, aviso con la cita y bitácora que dice de dónde se supo", async () => {
+    // La salida de error del agente no trae los pasos: la cita se lee de la base.
+    await comprobar("citaYFallo", { cuerpo: RESPUESTA_NEUTRA, motivo: "El agente no pudo responder.", herramientas: DEDUCIDA });
+    assert.equal(paso.citaYFallo.modelo.peticiones.length, 2);
+    assert.doesNotMatch(JSON.stringify(sinModelo(paso.citaYFallo)), /INTERNAL|UNAVAILABLE|error|Gemini|n8n|guion/i);
+  });
+
+  test("si la salida no cumple el esquema después de agendar: lo mismo, y la solicitud queda como agendar_cita", async () => {
+    await comprobar("citaYSalidaInvalida", { cuerpo: RESPUESTA_NEUTRA, motivo: "La salida del agente no cumple el esquema fijo." });
+    assert.doesNotMatch(JSON.stringify(sinModelo(paso.citaYSalidaInvalida)), /Listo, la cita/);
+  });
+
+  test("si la confianza es baja después de agendar: no se muestra lo que escribió el modelo, pero sí la confirmación", async () => {
+    const { cita, anotado } = await comprobar("citaYConfianzaBaja", { cuerpo: RESPUESTA_NEUTRA, motivo: "Confianza baja: 0.4." });
+    // La bitácora conserva lo que propuso el modelo, que sí nombraba la cita.
+    assert.equal(anotado[0].salida.respuesta_usuario, `Creo que su cita ${cita.id_cita} quedó agendada.`);
+    assert.doesNotMatch(paso.citaYConfianzaBaja.enviados[0].text, /Creo que/);
+  });
+
+  test("si la respuesta nombra una dosis después de agendar: la negativa con la confirmación", async () => {
+    await comprobar("citaYDosis", { cuerpo: SIN_DIAGNOSTICO, motivo: "La respuesta del agente nombraba un medicamento o una dosis." });
+    assert.doesNotMatch(JSON.stringify(sinModelo(paso.citaYDosis)), /gotas|ocho horas/);
+  });
+
+  test("si el modelo marca una urgencia después de agendar: la respuesta de urgencia no dice que no se agendó ninguna cita", async () => {
+    await comprobar("citaYUrgencia", {
+      cuerpo: URGENCIA_CON_CITA, titulo: "Posible urgencia", motivo: "El agente clasificó el mensaje como urgencia.", intencion: "urgencia", prioridad: "alta", urgente: true,
+    });
+    assert.doesNotMatch(paso.citaYUrgencia.enviados[0].text, /No se agendó ninguna cita/);
+  });
+
+  test("si la respuesta del agente ya trae el identificador de la cita, no se repite", async () => {
+    const { radicado, solicitud, anotado } = await guardadoDe(paso.citaConIdentificador);
+    const { cita } = await citaDe(radicado);
+    assert.deepEqual(sinModelo(paso.citaConIdentificador), soloRespuesta(`Su cita ${cita.id_cita} quedó agendada.`, radicado));
+    assert.deepEqual({ intencion: solicitud.intencion, escalada: solicitud.escalada, id_cita: solicitud.id_cita }, { intencion: "agendar_cita", escalada: false, id_cita: cita.id_cita });
+    assert.deepEqual(anotadoDe(anotado), [{ herramientas_usadas: "agendar_cita", motivo_escalamiento: null, intencion: "agendar_cita", cumple: true }]);
+  });
+
+  test("la respuesta más larga que admite el esquema cabe en un mensaje de Telegram con la confirmación", async () => {
+    const { radicado } = await guardadoDe(paso.citaConRespuestaLarga);
+    const { confirmacion } = await citaDe(radicado);
+    // Sin «rechazados»: el Telegram de mentira rechaza, como el real, un texto de más de 4096 caracteres.
+    assert.deepEqual(sinModelo(paso.citaConRespuestaLarga), { estado: 200, enviados: [mensaje(LAURA, `${"&amp;".repeat(1200)}\n\n${confirmacion}`)] });
+  });
+});
+
+describe("el aviso al personal y la respuesta tienen un largo máximo", () => {
+  test("un motivo de escalamiento larguísimo llega recortado, con una marca: el personal sí recibe el aviso", async () => {
+    const { radicado, solicitud } = await guardadoDe(paso.motivoLargo);
+    assert.ok(MOTIVO_LARGO.length > 4096, `el motivo tiene ${MOTIVO_LARGO.length} caracteres`);
+    const aviso = `Solicitud escalada: ${radicado}\nDueño: Laura Gómez\nMotivo: ${escapar(MOTIVO_LARGO.slice(0, 300))}…\nMensaje: ${TEXTO.motivoLargo}`;
+    // Los avisos están en «enviados»: el Telegram de mentira rechaza, como el real, un texto de más de 4096 caracteres.
+    assert.deepEqual(sinModelo(paso.motivoLargo), respuestaYAvisos(`Una persona revisará su caso.\n\n${SEGUIMIENTO}`, radicado, aviso));
+    assert.equal(solicitud.escalada, true);
+  });
+
+  test("una respuesta en blanco no cumple el esquema: respuesta neutra y solicitud escalada, nunca solo el número de radicado", async () => {
+    const { radicado, solicitud, anotado } = await guardadoDe(paso.respuestaEnBlanco);
+    const aviso = `Solicitud escalada: ${radicado}\nDueño: Laura Gómez\nMotivo: La salida del agente no cumple el esquema fijo.\nMensaje: ${TEXTO.respuestaEnBlanco}`;
+    assert.deepEqual(sinModelo(paso.respuestaEnBlanco), respuestaYAvisos(RESPUESTA_NEUTRA, radicado, aviso));
+    assert.deepEqual({ intencion: solicitud.intencion, escalada: solicitud.escalada }, { intencion: "otro", escalada: true });
+    assert.deepEqual(anotado.map((fila) => fila.motivo_escalamiento), ["La salida del agente no cumple el esquema fijo."]);
+    assert.deepEqual(leerSalida(JSON.stringify(anotado[0].salida)).errores, []);
+  });
+});
+
 describe("lo que el modelo escribe mal", () => {
   test("un argumento que no es texto llega a la consulta como texto: la herramienta responde con un mensaje y el flujo sigue", async () => {
     const { radicado, solicitud, anotado } = await guardadoDe(paso.argumentosRaros);
@@ -498,24 +728,42 @@ describe("lo que el modelo escribe mal", () => {
   });
 });
 
-/** Los pasos que decidió la regla de urgencia o el agente: todos menos el que vincula el chat. */
-const decididos = () => Object.entries(paso).filter(([nombre]) => nombre !== "vinculacion");
+/** Los pasos que decidió la regla de urgencia o el agente: todos menos el que vincula el chat y la foto que no se registra. */
+const decididos = () => Object.entries(paso).filter(([nombre]) => !["vinculacion", "fotoSinUrgencia"].includes(nombre));
+/** Los pasos cuya respuesta termina con la confirmación de la cita, que lleva dentro el radicado. */
+const CON_CONFIRMACION = ["citaCompleta", ...Object.keys(CON_CITA).filter((nombre) => nombre !== "citaConIdentificador")];
 
 describe("toda la conversación", () => {
 
-  test("cada mensaje de texto recibió exactamente una respuesta en su chat, con su radicado", () => {
+  test("cada mensaje recibió exactamente una respuesta en su chat; si quedó registrado, con su radicado una sola vez", () => {
     for (const [nombre, entrega] of Object.entries(paso)) {
       const chat = nombre === "urgenciaSinVincular" ? SIN_VINCULAR : LAURA;
       assert.equal(entrega.estado, 200, nombre);
       assert.equal(entrega.enviados.filter((enviado) => enviado.chat_id === chat).length, 1, nombre);
       assert.equal(entrega.enviados[0].chat_id, chat, `${nombre}: la respuesta sale antes que los avisos`);
-      assert.match(entrega.enviados[0].text, /\n\nNúmero de radicado: SOL-\d{4,}$/, nombre);
+      if (nombre === "fotoSinUrgencia") continue;
+      const { text } = entrega.enviados[0];
+      assert.equal(text.split("Número de radicado: ").length, 2, nombre);
+      if (CON_CONFIRMACION.includes(nombre)) {
+        // Con cita, el radicado va dentro de la confirmación, que cierra la respuesta.
+        assert.match(text, /\n\nSu cita quedó agendada\.\n\nNúmero de radicado: SOL-\d{4,}\nCita: C-\d{4,}\nMascota: [^\n]+\nFecha: \d{4}-\d{2}-\d{2}\nHora: \d{2}:\d{2}\nVeterinario: [^\n]+$/, nombre);
+      } else {
+        assert.match(text, /\n\nNúmero de radicado: SOL-\d{4,}$/, nombre);
+      }
     }
   });
 
-  test("cada decisión dejó una fila en la bitácora, y solo se agendó la cita completa", async () => {
+  test("ningún mensaje del flujo pasó del largo que acepta Telegram: los únicos rechazos son los del chat que bloqueó al bot", () => {
+    for (const [nombre, entrega] of Object.entries(paso)) {
+      assert.deepEqual((entrega.rechazados ?? []).map((rechazado) => rechazado.chat_id).filter((chat) => chat !== BLOQUEADO), [], nombre);
+    }
+  });
+
+  test("cada decisión dejó una fila en la bitácora, y solo se agendaron las citas que el agente pidió con datos completos", async () => {
     assert.equal(await cuenta("bitacora_agente"), bitacoraAntes + decididos().length);
-    assert.equal(await cuenta("citas"), citasAntes + 1);
+    // La cita completa y las siete del otro lunes.
+    assert.equal(await cuenta("citas"), citasAntes + 1 + Object.keys(CON_CITA).length);
+    assert.equal(Number((await base.filas("select count(*) as total from citas where fecha = $1", [otroLunes]))[0].total), Object.keys(CON_CITA).length);
     for (const [nombre, entrega] of decididos()) {
       const { anotado } = await guardadoDe(entrega);
       assert.equal(anotado.length, 1, nombre);

@@ -6,7 +6,7 @@ Las reglas de la clínica (domingos, horario, cupos) las aplica la base de datos
 
 | Contenido | Estado |
 |---|---|
-| Flujo de solicitudes por Telegram, con el agente (`flujos/solicitudes.json`) | Hecho, con 200 pruebas automáticas |
+| Flujo de solicitudes por Telegram, con el agente (`flujos/solicitudes.json`) | Hecho, con 242 pruebas automáticas |
 | Flujo para ver la bitácora del agente (`flujos/bitacora.json`) | Hecho |
 | Prueba con el bot real | Comandos de la fase 4: hecha ([evidencias](evidencias/prueba-con-el-bot.md)). Agente con el modelo real: pendiente, la ejecuta el autor ([lista](../agente/README.md#probar-con-el-modelo-real)) |
 | Flujos programados de recordatorios (cita 24 h, vacuna 7 días) | Pendiente · fase 6 |
@@ -72,12 +72,12 @@ flowchart TD
     P --> R
 ```
 
-Las flechas punteadas son las salidas de error; las líneas punteadas sin flecha, lo que el agente usa. Todo camino de un chat privado termina en **Responder**, el único nodo que le escribe a quien envió el mensaje. **Avisar al personal** solo escribe a los chats registrados en `personal_clinica`, y solo cuando la solicitud se escaló.
+Las flechas punteadas son las salidas de error; las líneas punteadas sin flecha, lo que el agente usa. Todo camino de un chat privado termina en **Responder**, el nodo que envía la respuesta: una sola por mensaje. **Avisar al personal** solo escribe a los chats registrados en `personal_clinica`, y solo cuando la solicitud se escaló. Si quien escribió está registrado además como personal, recibe las dos cosas: su respuesta y el aviso.
 
 | Nodo | Tipo en n8n | Qué hace |
 |---|---|---|
 | Mensaje de Telegram | Telegram Trigger 1.2 | Recibe cada mensaje que le escriben al bot |
-| Interpretar el mensaje | Code 2 | Decide qué es el mensaje y revisa la forma de los datos. No consulta la base |
+| Interpretar el mensaje | Code 2 | Decide qué es el mensaje y revisa la forma de los datos. De un mensaje sin texto lee el pie, solo para la regla de urgencia. No consulta la base |
 | ¿Cómo se atiende? | Switch 3.2 | Separa el texto de un chat privado, lo que no es texto y lo que no se atiende |
 | Identificar al dueño | Postgres 2.6 | Busca al dueño por su chat y, si el mensaje es su documento, vincula el chat |
 | Registrar la solicitud | Postgres 2.6 | Guarda el mensaje en `solicitudes`; la base le asigna el radicado |
@@ -95,26 +95,26 @@ Las flechas punteadas son las salidas de error; las líneas punteadas sin flecha
 | Modelo Gemini | Google Gemini Chat Model 1 | El modelo de lenguaje del agente. Su identificador sale de `agente/configuracion.json` |
 | `consultar_disponibilidad`, `agendar_cita`, `consultar_preguntas_frecuentes`, `consultar_vacunas`, `escalar_a_persona` | Postgres Tool 2.6 | Las cinco herramientas del agente ([agente/herramientas.md](../agente/herramientas.md)) |
 | Decidir la atención | Code 2 | Valida la salida del agente y decide la respuesta, si se escala y qué queda en la bitácora. También atiende la urgencia, sin modelo |
-| Registrar la decisión | Postgres 2.6 | Clasifica la solicitud y anota la bitácora, en una sola sentencia. Devuelve los chats del personal si se escaló |
-| Preparar la respuesta | Code 2 | Entrega la respuesta a **Responder** |
-| Preparar los avisos | Code 2 | Un mensaje por cada chat del personal, solo si la solicitud se escaló |
+| Registrar la decisión | Postgres 2.6 | Clasifica la solicitud y anota la bitácora, en una sola sentencia. Devuelve la cita de la solicitud, leída de la base, y los chats del personal si se escaló |
+| Preparar la respuesta | Code 2 | Entrega la respuesta a **Responder**. Si la solicitud quedó con una cita, le añade la confirmación |
+| Preparar los avisos | Code 2 | Un mensaje por cada chat del personal, solo si la solicitud se escaló. Nombra la cita si la solicitud quedó con una |
 | Avisar al personal | Telegram 1.2 | Envía los avisos. Si uno no se puede entregar, sigue con los demás |
 
 ## Mensajes que entiende el bot
 
-Solo atiende chats privados y mensajes de texto.
+Solo atiende chats privados y mensajes de texto. De una foto, un video o un archivo lee únicamente el pie, y solo para la regla de urgencia.
 
 | Mensaje | Qué hace el bot |
 |---|---|
-| Cualquier texto con una palabra de urgencia, también dentro de `/cita` o desde un chat sin vincular | Responde que llame a la clínica o lleve a su mascota de inmediato, no agenda nada y avisa al personal ([regla](#la-regla-de-urgencia)) |
+| Cualquier texto con una palabra de urgencia, también dentro de `/cita`, desde un chat sin vincular o en el pie de una foto, un video o un archivo | Responde que llame a la clínica o lleve a su mascota de inmediato, no agenda nada y avisa al personal ([regla](#la-regla-de-urgencia)) |
 | Cualquier otro texto desde un chat sin vincular | Pide el documento del dueño |
 | Un número de 5 a 15 dígitos, solo o con su etiqueta: `90000012`, `90.000.012`, `CC 90000012`, `Mi cédula es 90000012` | Lo toma como documento ([regla](#cuándo-un-mensaje-es-un-documento)): vincula el chat y saluda al dueño por su nombre |
 | `/start` o `/ayuda` | Muestra el comando de la cita con un ejemplo y las mascotas del dueño |
 | `/cita <mascota> <AAAA-MM-DD> <HH:MM> <motivo>` | Agenda la cita y la confirma, o explica qué dato está mal |
 | Cualquier otro texto de un dueño vinculado | Lo atiende el agente: responde preguntas frecuentes, vacunas y disponibilidad, agenda una cita si el mensaje trae todos los datos y pasa a una persona lo que no debe resolver ([agente/README.md](../agente/README.md)) |
-| Foto, sticker, nota de voz u otro mensaje sin texto | Avisa que solo lee texto. No se registra |
+| Foto, sticker, nota de voz u otro mensaje sin texto, cuando su pie no trae una palabra de urgencia | Avisa que solo lee texto. No se registra |
 
-Todo mensaje de texto queda en `solicitudes` con `canal = 'telegram'`, y su respuesta lleva el radicado. `<mascota>` es el nombre, sin importar mayúsculas, o el identificador (`M-012`) de una mascota de quien escribe.
+Todo mensaje de texto queda en `solicitudes` con `canal = 'telegram'`, y su respuesta lleva el radicado. Lo mismo vale para la foto, el video o el archivo cuyo pie nombra una urgencia: el texto que se guarda es el pie. `<mascota>` es el nombre, sin importar mayúsculas, o el identificador (`M-012`) de una mascota de quien escribe.
 
 ### Respuestas de ejemplo
 
@@ -251,13 +251,14 @@ Para vincular el chat se usan solo los dígitos. Un mensaje así se atiende igua
 
 ### La regla de urgencia
 
-Se aplica a todo mensaje de texto de un chat privado, antes que cualquier otra regla: antes de leer un documento, de interpretar `/cita` y de llamar al agente.
+Se aplica a todo mensaje de texto de un chat privado, antes que cualquier otra regla: antes de leer un documento, de interpretar `/cita` y de llamar al agente. Se aplica también al pie de un mensaje sin texto: una foto, un video o un archivo.
 
-- **Qué busca.** Las raíces `convuls`, `venen`, `intoxic`, `sangr` y `hemorrag`, sin importar mayúsculas ni tildes. Son raíces y no frases: «veneno», «envenenado» y «envenenamiento» la activan por igual.
+- **Qué busca.** Ocho raíces, sin importar mayúsculas ni tildes: `convuls`, `venen`, `intoxic`, `sangr` y `hemorrag`, que son las del diseño, y `convulc`, `emorrag` y `toxic`, que encuentran «convulción» y «emorragia», escritas con una falta de ortografía, y «tóxico». Son raíces y no frases: «veneno», «envenenado» y «envenenamiento» la activan por igual.
+- **En un pie.** La foto, el video o el archivo cuyo pie trae una de las raíces se atiende como urgencia, y el texto que se guarda es el pie. Sin una raíz en el pie, el mensaje se atiende como cualquier otro mensaje sin texto: el bot avisa que solo lee texto y no se registra nada.
 - **Qué hace.** Guarda la solicitud con `intencion = 'urgencia'`, `prioridad = 'alta'`, `es_urgencia = true` y `escalada = true`, deja una fila en la bitácora, responde que llame o vaya a la clínica y avisa al personal.
 - **Qué no hace.** No llama al modelo y no agenda ninguna cita, aunque el mensaje sea un `/cita` completo.
 
-Se prefiere una falsa alarma a pasar por alto una urgencia: «Max ya no sangra» también la activa. La respuesta no trae un teléfono porque los datos de prueba no tienen uno de la clínica.
+Se prefiere una falsa alarma a pasar por alto una urgencia: «Max ya no sangra», «¿Qué plantas son venenosas para los gatos?» y «¿El chocolate es tóxico para los perros?» también la activan. La respuesta no trae un teléfono porque los datos de prueba no tienen uno de la clínica.
 
 ### Qué pasa cuando algo falla
 
@@ -271,11 +272,17 @@ Se prefiere una falsa alarma a pasar por alto una urgencia: «Max ya no sangra»
 | Un nodo de código falla | La disculpa | Lo guardado hasta ese punto |
 | El modelo falla, no responde, agota sus seis vueltas o devuelve algo que no cumple el esquema | Que una persona le dará seguimiento, y el radicado | La solicitud, escalada, con su fila en la bitácora |
 | Una herramienta del agente falla | Que una persona le dará seguimiento, y el radicado | La solicitud, escalada, con su fila en la bitácora |
+| El agente agenda una cita y después falla, o su respuesta no se puede mostrar | Lo mismo que en ese caso sin cita y, a continuación, la confirmación de la cita | La solicitud con su cita, escalada. La bitácora nombra `agendar_cita` entre las herramientas |
+| El modelo devuelve una respuesta en blanco | Que una persona le dará seguimiento, y el radicado | La solicitud, escalada, con su fila en la bitácora |
 | La base rechaza una cita que pidió el agente | Lo que explique el agente con el mensaje de la base | La solicitud, sin cita |
-| No se puede guardar la decisión | La disculpa | La solicitud, sin clasificar |
+| No se puede guardar la decisión | La disculpa, también si el agente ya había agendado una cita ([limitación](#limitaciones-conocidas)) | La solicitud, sin clasificar, con la cita si se agendó |
 | Un aviso al personal no se puede entregar | Su respuesta, sin cambios | La solicitud, escalada. Los demás avisos se envían |
 
 La disculpa y el aviso de seguimiento nunca llevan detalles técnicos. Agendar la cita y anotarla en la solicitud es una sola sentencia: las dos cosas quedan hechas o ninguna.
+
+La cita que agenda el agente se confirma con lo que dice la base, no con lo que escribe el modelo: `Registrar la decisión` devuelve la cita de la solicitud y `Preparar la respuesta` añade las mismas líneas del comando `/cita`, que salen de `codigo/confirmacion.js` ([agente/README.md](../agente/README.md#la-cita-se-confirma-siempre)).
+
+Telegram rechaza entero un mensaje de más de 4096 caracteres. El aviso al personal recorta el nombre del dueño, el motivo y el mensaje, y marca el recorte con `…`. La respuesta del agente tiene como máximo 1200 caracteres, y con la confirmación de la cita queda lejos de ese límite.
 
 <details>
 <summary>Cómo reconoce el flujo un rechazo de la base</summary>
@@ -296,7 +303,7 @@ Una prueba compara esa lista con `datos/esquema.sql` y falla si dejan de coincid
 - Las respuestas y los avisos se envían en modo HTML con `&`, `<` y `>` escapados: nada de lo que escribe el dueño o el modelo se interpreta como formato.
 - El modelo recibe la fecha de la clínica, el nombre del dueño, el nombre y la especie de sus mascotas y el mensaje. El documento, el teléfono y la dirección no salen de la base.
 - Las herramientas del agente trabajan con el dueño que fija el flujo: el modelo no puede leer ni cambiar datos de otro dueño ([agente/herramientas.md](../agente/herramientas.md#tres-reglas-que-cumplen-todas)).
-- El aviso al personal lleva el radicado, el nombre del dueño si se conoce, el motivo y el mensaje. No lleva documento, teléfono ni dirección.
+- El aviso al personal lleva el radicado, la cita si la solicitud quedó con una, el nombre del dueño si se conoce, el motivo y el mensaje. No lleva documento, teléfono ni dirección.
 
 ## Credenciales
 
@@ -384,7 +391,7 @@ npm test
 
 Necesitan Node.js 20.10 o superior, Docker y las imágenes `postgres:15-alpine` y `n8nio/n8n:2.4.6`, que no se descargan solas. Levantan una base desechable con `datos/esquema.sql` y `datos/datos-de-prueba.sql`, y un n8n desechable de la misma versión del proyecto. No tocan Supabase, el n8n del proyecto, Telegram ni un modelo de lenguaje real, y borran sus contenedores al terminar. Tardan cerca de un minuto.
 
-Dentro del n8n desechable, Telegram y el modelo son de mentira: `pruebas/telegram-de-mentira.mjs` anota lo que el flujo envía, y `pruebas/modelo-de-mentira.mjs` responde, turno por turno, lo que dice cada prueba y anota lo que el flujo le pidió. Así se comprueba qué recibe el modelo y qué hace el flujo con cada respuesta posible, sin red y con el mismo resultado cada vez.
+Dentro del n8n desechable, Telegram y el modelo son de mentira: `pruebas/telegram-de-mentira.mjs` anota lo que el flujo envía y rechaza, como la API real, un texto de más de 4096 caracteres, y `pruebas/modelo-de-mentira.mjs` responde, turno por turno, lo que dice cada prueba y anota lo que el flujo le pidió. Así se comprueba qué recibe el modelo y qué hace el flujo con cada respuesta posible, sin red y con el mismo resultado cada vez.
 
 | Archivo | Qué comprueba |
 |---|---|
@@ -392,9 +399,9 @@ Dentro del n8n desechable, Telegram y el modelo son de mentira: `pruebas/telegra
 | `pruebas/02-flujo.test.js` | Los archivos de los dos flujos: nodos y versiones, conexiones, salidas de error, credenciales solo por nombre, ningún secreto, consultas con parámetros, y que el código, las consultas, el prompt, el esquema y el modelo son los de `codigo/`, `consultas/` y `agente/`. También, que las herramientas reciben el dueño del flujo y no del modelo |
 | `pruebas/03-consultas.test.js` | Cada consulta de la fase 4, leída del flujo y ejecutada con sus parámetros contra la base desechable |
 | `pruebas/04-conversacion.test.js` | Una conversación de 27 mensajes con el flujo sin modificar dentro de n8n 2.4.6: n8n lo importa y lo publica, cada mensaje entra por el webhook del Telegram Trigger y la respuesta sale por el nodo de Telegram hacia la API de Telegram de mentira. Sin nadie registrado como personal |
-| `pruebas/05-agente.test.js` | Las funciones del agente: la regla de urgencia, el validador del esquema, la revisión de dosis, cada decisión del código, lo que recibe el modelo, los avisos y los casos de prueba de `agente/` |
-| `pruebas/06-herramientas.test.js` | Las consultas de la fase 5 contra la base desechable: las cinco herramientas, el contexto, el registro de la decisión y la bitácora. Incluye la mascota de otro dueño y el texto que intenta cambiar la consulta |
-| `pruebas/07-agente-en-n8n.test.js` | Una conversación de 18 mensajes con el agente dentro de n8n 2.4.6 y el modelo de mentira: la urgencia, cada herramienta, cada motivo para escalar, los avisos al personal con un chat que bloqueó al bot, lo que quedó guardado, lo que recibió el modelo y el flujo de la bitácora |
+| `pruebas/05-agente.test.js` | Las funciones del agente: la regla de urgencia, también en el pie de una foto, el validador del esquema, la revisión de dosis, cada decisión del código, la confirmación de la cita que agendó el agente, lo que recibe el modelo, los avisos con su largo máximo y los casos de prueba de `agente/` |
+| `pruebas/06-herramientas.test.js` | Las consultas de la fase 5 contra la base desechable: las cinco herramientas, el contexto, el registro de la decisión, con lo que se deduce de la cita, y la bitácora. Incluye la mascota de otro dueño, el texto que intenta cambiar la consulta, el carácter nulo y la revisión de dosis sobre los textos reales de la base |
+| `pruebas/07-agente-en-n8n.test.js` | Una conversación de 30 mensajes con el agente dentro de n8n 2.4.6 y el modelo de mentira: la urgencia, en un texto y en el pie de una foto, cada herramienta, cada motivo para escalar, la cita que se confirma aunque el agente falle después de agendarla, la respuesta en blanco, el aviso con un motivo larguísimo, los avisos al personal con un chat que bloqueó al bot, lo que quedó guardado, lo que recibió el modelo y el flujo de la bitácora |
 
 Para ejecutar solo algunas: `npm test -- --test-name-pattern="domingo"`.
 
@@ -436,13 +443,14 @@ automatizacion/
 │   ├── urgencia.js              La regla de urgencia
 │   ├── redactar-respuesta.js    La respuesta fija, o la cita lista para agendar
 │   ├── confirmar-cita.js        La confirmación de la cita
+│   ├── confirmacion.js          Las líneas de la confirmación, para /cita y para el agente
 │   ├── explicar-rechazo.js      El rechazo de la base o la disculpa
 │   ├── disculparse.js           La disculpa por un fallo inesperado
 │   ├── preparar-consulta.js     Lo que recibe el modelo
 │   ├── decidir-atencion.js      Qué se responde, si se escala y qué queda en la bitácora
 │   ├── validar-salida.js        El validador del esquema de la salida
 │   ├── dosis.js                 La revisión de medicamentos y dosis
-│   ├── preparar-respuesta.js    La respuesta para quien escribió
+│   ├── preparar-respuesta.js    La respuesta para quien escribió, con la cita si la hay
 │   └── preparar-avisos.js       Los avisos para el personal
 ├── consultas/                   Consultas de los nodos de Postgres
 │   ├── identificar-dueno.sql
@@ -458,7 +466,7 @@ automatizacion/
 └── package.json
 ```
 
-Cada archivo de `codigo/` que es un nodo exporta una función pura, que las pruebas importan, y la función `nodo`, que es lo que n8n ejecuta. `comun.js`, `urgencia.js`, `validar-salida.js` y `dosis.js` no son nodos: `construir.js` los copia dentro de los nodos que los usan.
+Cada archivo de `codigo/` que es un nodo exporta una función pura, que las pruebas importan, y la función `nodo`, que es lo que n8n ejecuta. `comun.js`, `urgencia.js`, `confirmacion.js`, `validar-salida.js` y `dosis.js` no son nodos: `construir.js` los copia dentro de los nodos que los usan.
 
 ## Limitaciones conocidas
 
@@ -470,7 +478,8 @@ Cada archivo de `codigo/` que es un nodo exporta una función pura, que las prue
 - **Cualquier chat privado crea solicitudes.** Los mensajes de un chat sin vincular también se registran, sin dueño. No hay límite de mensajes.
 - **El historial de ejecuciones de n8n guarda los mensajes recibidos**, incluido el documento que escribe el dueño. La solicitud no lo guarda; n8n sí, mientras conserve la ejecución.
 - **Un nombre de mascota con espacios no cabe en el comando.** Se usa su identificador.
-- **Los mensajes sin texto no se registran** y su respuesta no lleva radicado.
+- **Los mensajes sin texto no se registran** y su respuesta no lleva radicado. La excepción es la foto, el video o el archivo cuyo pie nombra una urgencia. Del resto de un pie no se lee nada: una pregunta escrita bajo una foto no llega al agente.
+- **Si falla el código que decide, la cita que agendó el agente no se confirma.** Si fallan `Decidir la atención`, `Registrar la decisión` o `Preparar la respuesta`, quien escribió recibe la disculpa. La cita queda en la base y en la solicitud.
 - **Los rechazos de la base se reconocen por su texto**, no por su código ([detalle](#validaciones-y-errores)). Una regla nueva de `agendar_cita` que no esté en la lista recibe la disculpa hasta que se añada.
 - **La fecha del ejemplo es fija** (`2027-01-18`). Es una muestra del formato, no una fecha disponible.
 - **El agente no se ha probado todavía con el bot real ni con el modelo real.** Los comandos de la fase 4 sí ([evidencias](evidencias/prueba-con-el-bot.md)). Las pruebas automáticas usan un Telegram y un modelo de mentira: falta ver cómo responde Gemini a los [casos de prueba](../agente/casos-de-prueba.json).
