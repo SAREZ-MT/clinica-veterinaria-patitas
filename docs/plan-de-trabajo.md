@@ -213,6 +213,7 @@ Pendientes que dejó la verificación del agente:
 - [ ] El código no contrasta lo que afirma el modelo con lo que hicieron sus herramientas: una respuesta que diga «su cita quedó agendada» sin haber agendado, o que invente un teléfono, se envía tal cual.
 - [ ] El motivo de una cita agendada por el agente no tiene el límite de 3 a 200 caracteres que sí aplica el comando `/cita`.
 - [ ] Un carácter nulo en la respuesta del modelo impide guardar la decisión: el dueño recibe la disculpa y la solicitud queda sin clasificar y sin escalar.
+- [ ] El control de dosis no reconoce números compuestos escritos con letras («dieciocho gotas», «veinticinco gotas»), «pastilla y media», abreviaturas como «2 tabs» ni medicamentos que no están en su lista. Es la segunda barrera; la primera es el prompt.
 
 ### Fase 8 · Integración de punta a punta
 
