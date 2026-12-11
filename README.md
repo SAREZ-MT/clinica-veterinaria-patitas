@@ -146,3 +146,4 @@ El enunciado permite usar IA con dos condiciones: registrar el uso aquí y poder
 | 2026-12-09 | Claude Code | Servidor MCP con sus siete herramientas, pruebas automáticas, evidencia con el MCP Inspector y documentación de `mcp/` | Pendiente |
 | 2026-12-10 | Claude Code | Correcciones del túnel, flujo de solicitudes por Telegram en n8n, sus pruebas y su documentación | Pendiente |
 | 2026-12-10 | Claude Code | Agente de IA en n8n: regla de urgencias, herramientas, validación de la salida, bitácora, tabla del personal, pruebas y documentación | Pendiente |
+| 2026-12-10 | Claude Code | Prueba del agente con el bot y el modelo reales: cambio de modelo, ajuste del prompt, conversación por Telegram, capturas y documento de evidencias | Pendiente |
